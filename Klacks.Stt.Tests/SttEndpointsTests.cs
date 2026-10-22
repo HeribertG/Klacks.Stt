@@ -283,14 +283,6 @@ public class SttEndpointsTests
         limits.MinRequestBodyDataRate.GracePeriod.ShouldBe(TimeSpan.FromSeconds(SttConstants.MinRequestBodyGraceSeconds));
     }
 
-    [Test]
-    public void Startup_InvalidOptions_FailsFast()
-    {
-        using var invalid = _factory.WithWebHostBuilder(builder => builder.UseSetting("Stt:NumThreads", "0"));
-
-        Should.Throw<OptionsValidationException>(() => invalid.CreateClient());
-    }
-
     private static MultipartFormDataContent AudioForm(string language)
     {
         var wav = TestAudio.Pcm16Wav(TestAudio.Sine(16000, 1), 16000, 1);

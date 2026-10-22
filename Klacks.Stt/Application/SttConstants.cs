@@ -1,0 +1,40 @@
+// Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
+
+/// <summary>
+/// Contract and model constants of the local Parakeet STT service: the model id the API and updater use, the pinned
+/// sherpa-onnx model archive (URL, size, SHA-256), its file names, audio format and chunking limits.
+/// </summary>
+namespace Klacks.Stt.Application;
+
+public static class SttConstants
+{
+    public const string ModelId = "parakeet-tdt-0.6b-v3-int8";
+    public const string ModelArchiveUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
+    public const string ModelArchiveSha256 = "5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf";
+    public const string ModelArchiveRootFolder = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
+    public const string EncoderFile = "encoder.int8.onnx";
+    public const string DecoderFile = "decoder.int8.onnx";
+    public const string JoinerFile = "joiner.int8.onnx";
+    public const string TokensFile = "tokens.txt";
+    public const string SherpaModelType = "nemo_transducer";
+    public const string SherpaDecodingMethod = "greedy_search";
+    public const int SampleRate = 16000;
+    public const int FeatureDim = 80;
+    public const double MaxChunkSeconds = 25.0;
+    public const double MinChunkSeconds = 20.0;
+    public const double EnergyWindowSeconds = 0.1;
+    public const string ChunkJoinSeparator = " ";
+    public const string ErrorUnsupportedLanguage = "unsupported_language";
+    public const string ErrorModelNotInstalled = "model_not_installed";
+    public const string ErrorUnknownModel = "unknown_model";
+    public const string ErrorInvalidAudio = "invalid_audio";
+    public const string ErrorDownloadFailed = "download_failed";
+    public const string FormFieldFile = "file";
+    public const string FormFieldLanguage = "language";
+    public const string HttpClientName = "ModelDownload";
+    public const string WindowsServiceName = "KlacksStt";
+    public const int ModelDownloadTimeoutMinutes = 30;
+    public const long MaxRequestBodyBytes = 25L * 1024 * 1024;
+    public const string DownloadFolder = ".download";
+    public const string ArchiveExtension = ".tar.bz2";
+}

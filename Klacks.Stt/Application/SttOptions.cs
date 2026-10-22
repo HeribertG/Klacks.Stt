@@ -1,0 +1,20 @@
+// Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
+
+/// <summary>
+/// Runtime configuration of the STT service (appsettings section "Stt", env Stt__*).
+/// </summary>
+/// <param name="ModelDirectory">Directory holding the extracted model folder</param>
+/// <param name="NumThreads">ONNX intra-op threads; match the container CPU quota</param>
+/// <param name="IdleUnloadSeconds">Unload the recognizer after this many seconds without a request</param>
+namespace Klacks.Stt.Application;
+
+public class SttOptions
+{
+    public const string SectionName = "Stt";
+
+    public string ModelDirectory { get; set; } = "/models";
+
+    public int NumThreads { get; set; } = 2;
+
+    public int IdleUnloadSeconds { get; set; } = 300;
+}

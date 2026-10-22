@@ -23,6 +23,7 @@ public static class SttConstants
     public const double MaxChunkSeconds = 25.0;
     public const double MinChunkSeconds = 20.0;
     public const double EnergyWindowSeconds = 0.1;
+    public const double MinTranscribableSeconds = 0.3;
     public const string ChunkJoinSeparator = " ";
     public const string ErrorUnsupportedLanguage = "unsupported_language";
     public const string ErrorModelNotInstalled = "model_not_installed";

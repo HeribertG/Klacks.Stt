@@ -2,6 +2,7 @@
 
 /// <summary>
 /// Orchestrates one transcription: language gate, model check, WAV decoding, chunking and joining the engine results.
+/// Chunks shorter than the minimum transcribable duration are skipped.
 /// </summary>
 /// <param name="engine">Recognizer that turns 16 kHz mono samples into text</param>
 /// <param name="modelStore">Tells whether the model files are installed</param>
@@ -11,7 +12,9 @@ using Klacks.Stt.Domain;
 
 public class TranscriptionService(IRecognizerEngine engine, IModelStore modelStore)
 {
-    public TranscriptionOutcome Transcribe(byte[] wav, string? language)
+    private const int MinTranscribableSamples = (int)(SttConstants.MinTranscribableSeconds * SttConstants.SampleRate);
+
+    public async Task<TranscriptionOutcome> TranscribeAsync(byte[] wav, string? language, CancellationToken cancellationToken)
     {
         if (!ParakeetLanguages.IsSupported(language))
         {
@@ -33,12 +36,22 @@ public class TranscriptionService(IRecognizerEngine engine, IModelStore modelSto
             return new TranscriptionOutcome(TranscriptionStatus.InvalidAudio, string.Empty);
         }
 
-        if (samples.Length == 0)
+        var parts = new List<string>();
+        foreach (var chunk in AudioChunker.Split(samples))
         {
-            return new TranscriptionOutcome(TranscriptionStatus.Ok, string.Empty);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (chunk.Length < MinTranscribableSamples)
+            {
+                continue;
+            }
+
+            var text = await engine.TranscribeAsync(chunk, cancellationToken);
+            if (text.Length > 0)
+            {
+                parts.Add(text);
+            }
         }
 
-        var parts = AudioChunker.Split(samples).Select(engine.Transcribe).Where(text => text.Length > 0);
         return new TranscriptionOutcome(TranscriptionStatus.Ok, string.Join(SttConstants.ChunkJoinSeparator, parts));
     }
 }

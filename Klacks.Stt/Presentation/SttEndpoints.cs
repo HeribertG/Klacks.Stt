@@ -77,7 +77,7 @@ public static class SttEndpoints
         await file.CopyToAsync(buffer, cancellationToken);
         var language = form[SttConstants.FormFieldLanguage].ToString();
 
-        var outcome = await Task.Run(() => transcriptionService.Transcribe(buffer.ToArray(), language), cancellationToken);
+        var outcome = await transcriptionService.TranscribeAsync(buffer.ToArray(), language, cancellationToken);
         return outcome.Status switch
         {
             TranscriptionStatus.Ok => Results.Ok(new TranscriptionResponse(outcome.Text)),

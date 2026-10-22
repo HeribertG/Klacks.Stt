@@ -7,6 +7,8 @@ namespace Klacks.Stt.Tests;
 [TestFixture]
 public class TranscriptionServiceTests
 {
+    private const int MinTranscribableSamples = 4800;
+
     private IRecognizerEngine _engine = null!;
     private IModelStore _modelStore = null!;
     private TranscriptionService _service = null!;
@@ -21,75 +23,115 @@ public class TranscriptionServiceTests
     }
 
     [Test]
-    public void Transcribe_UnsupportedLanguage_DoesNotCallEngine()
+    public async Task TranscribeAsync_UnsupportedLanguage_DoesNotCallEngine()
     {
-        var outcome = _service.Transcribe(ShortWav(), "ja");
+        var outcome = await _service.TranscribeAsync(ShortWav(), "ja", CancellationToken.None);
 
         outcome.Status.ShouldBe(TranscriptionStatus.UnsupportedLanguage);
-        _engine.DidNotReceiveWithAnyArgs().Transcribe(default!);
+        await _engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
     }
 
     [Test]
-    public void Transcribe_ModelMissing_ReturnsModelNotInstalled()
+    public async Task TranscribeAsync_ModelMissing_ReturnsModelNotInstalled()
     {
         _modelStore.IsInstalled.Returns(false);
 
-        var outcome = _service.Transcribe(ShortWav(), "de");
+        var outcome = await _service.TranscribeAsync(ShortWav(), "de", CancellationToken.None);
 
         outcome.Status.ShouldBe(TranscriptionStatus.ModelNotInstalled);
-        _engine.DidNotReceiveWithAnyArgs().Transcribe(default!);
+        await _engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
     }
 
     [Test]
-    public void Transcribe_GarbageBytes_ReturnsInvalidAudio()
+    public async Task TranscribeAsync_GarbageBytes_ReturnsInvalidAudio()
     {
-        var outcome = _service.Transcribe("not audio"u8.ToArray(), "de");
+        var outcome = await _service.TranscribeAsync("not audio"u8.ToArray(), "de", CancellationToken.None);
 
         outcome.Status.ShouldBe(TranscriptionStatus.InvalidAudio);
     }
 
     [Test]
-    public void Transcribe_ShortAudio_ReturnsEngineText()
+    public async Task TranscribeAsync_ShortAudio_ReturnsEngineText()
     {
-        _engine.Transcribe(Arg.Any<float[]>()).Returns("Hallo Welt");
+        _engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>()).Returns("Hallo Welt");
 
-        var outcome = _service.Transcribe(ShortWav(), "de-CH");
+        var outcome = await _service.TranscribeAsync(ShortWav(), "de-CH", CancellationToken.None);
 
         outcome.Status.ShouldBe(TranscriptionStatus.Ok);
         outcome.Text.ShouldBe("Hallo Welt");
     }
 
     [Test]
-    public void Transcribe_EmptyAudio_ReturnsEmptyTextWithoutCallingEngine()
+    public async Task TranscribeAsync_EmptyAudio_ReturnsEmptyTextWithoutCallingEngine()
     {
-        var outcome = _service.Transcribe(TestAudio.Pcm16Wav([], 16000, 1), null);
+        var outcome = await _service.TranscribeAsync(TestAudio.Pcm16Wav([], 16000, 1), null, CancellationToken.None);
 
         outcome.Status.ShouldBe(TranscriptionStatus.Ok);
         outcome.Text.ShouldBeEmpty();
-        _engine.DidNotReceiveWithAnyArgs().Transcribe(default!);
+        await _engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
     }
 
     [Test]
-    public void Transcribe_LongAudio_CallsEnginePerChunkAndJoins()
+    public async Task TranscribeAsync_AudioShorterThanMinimum_ReturnsEmptyOkWithoutCallingEngine()
     {
-        _engine.Transcribe(Arg.Any<float[]>()).Returns("a", "b", "c");
+        var wav = TestAudio.Pcm16Wav(TestAudio.Sine(16000, 0.2), 16000, 1);
+
+        var outcome = await _service.TranscribeAsync(wav, "de", CancellationToken.None);
+
+        outcome.Status.ShouldBe(TranscriptionStatus.Ok);
+        outcome.Text.ShouldBeEmpty();
+        await _engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
+    }
+
+    [Test]
+    public async Task TranscribeAsync_AudioOfExactlyMinimumLength_CallsEngine()
+    {
+        _engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>()).Returns("ok");
+        var wav = TestAudio.Pcm16Wav(new short[MinTranscribableSamples], 16000, 1);
+
+        var outcome = await _service.TranscribeAsync(wav, "de", CancellationToken.None);
+
+        outcome.Text.ShouldBe("ok");
+    }
+
+    [Test]
+    public async Task TranscribeAsync_LongAudio_CallsEnginePerChunkAndJoins()
+    {
+        _engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>()).Returns("a", "b", "c");
         var wav = TestAudio.Pcm16Wav(TestAudio.Sine(16000, 60), 16000, 1);
 
-        var outcome = _service.Transcribe(wav, "de");
+        var outcome = await _service.TranscribeAsync(wav, "de", CancellationToken.None);
 
         _engine.ReceivedCalls().Count().ShouldBeGreaterThanOrEqualTo(3);
         outcome.Text.ShouldBe("a b c");
     }
 
     [Test]
-    public void Transcribe_EmptyEngineResults_AreSkipped()
+    public async Task TranscribeAsync_EmptyEngineResults_AreSkipped()
     {
-        _engine.Transcribe(Arg.Any<float[]>()).Returns("a", string.Empty, "c");
+        _engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>()).Returns("a", string.Empty, "c");
         var wav = TestAudio.Pcm16Wav(TestAudio.Sine(16000, 60), 16000, 1);
 
-        var outcome = _service.Transcribe(wav, "de");
+        var outcome = await _service.TranscribeAsync(wav, "de", CancellationToken.None);
 
         outcome.Text.ShouldBe("a c");
+    }
+
+    [Test]
+    public async Task TranscribeAsync_CancelledBetweenChunks_StopsAndThrows()
+    {
+        using var cts = new CancellationTokenSource();
+        _engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cts.Cancel();
+                return "a";
+            });
+        var wav = TestAudio.Pcm16Wav(TestAudio.Sine(16000, 60), 16000, 1);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => _service.TranscribeAsync(wav, "de", cts.Token));
+
+        _engine.ReceivedCalls().Count().ShouldBe(1);
     }
 
     private static byte[] ShortWav() => TestAudio.Pcm16Wav(TestAudio.Sine(16000, 1), 16000, 1);

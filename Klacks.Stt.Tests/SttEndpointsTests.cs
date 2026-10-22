@@ -113,7 +113,7 @@ public class SttEndpointsTests
     public async Task Transcribe_Supported_ReturnsText()
     {
         _factory.ModelStore.IsInstalled.Returns(true);
-        _factory.Engine.Transcribe(Arg.Any<float[]>()).Returns("Hallo Welt");
+        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>()).Returns("Hallo Welt");
 
         var response = await _client.PostAsync("/v1/audio/transcriptions", AudioForm("de"));
 

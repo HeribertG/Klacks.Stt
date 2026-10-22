@@ -1,55 +1,68 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// Parakeet TDT recognizer on sherpa-onnx. The model is loaded lazily on first use, requests are serialized, and the
-/// recognizer is released after a period without requests to give the memory back.
+/// Parakeet TDT recognizer engine. The recognizer is created lazily on first use, requests are serialized without
+/// blocking threads while they wait, and the recognizer is released after a period without requests to give the
+/// memory back.
 /// </summary>
-/// <param name="modelStore">Provides the folder with the model files</param>
-/// <param name="options">Supplies thread count and the idle time after which the model is unloaded</param>
+/// <param name="handleFactory">Creates the recognizer handle when the model has to be loaded</param>
+/// <param name="options">Supplies the idle time after which the model is unloaded</param>
 /// <param name="logger">Logs model load and unload</param>
+/// <param name="timeProvider">Clock for the idle timer and idle measurement</param>
 namespace Klacks.Stt.Infrastructure;
 
-using System.Diagnostics;
 using Klacks.Stt.Application;
 using Klacks.Stt.Domain;
 using Microsoft.Extensions.Options;
-using SherpaOnnx;
 
 public sealed class SherpaParakeetEngine : IRecognizerEngine, IDisposable
 {
-    private const int MillisecondsPerSecond = 1000;
-
-    private readonly IModelStore _modelStore;
+    private readonly Func<IRecognizerHandle> _handleFactory;
     private readonly SttOptions _options;
     private readonly ILogger<SherpaParakeetEngine> _logger;
+    private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Timer _idleTimer;
-    private OfflineRecognizer? _recognizer;
-    private long _lastUseTicks;
+    private readonly ITimer _idleTimer;
+    private IRecognizerHandle? _handle;
+    private long _lastUseTimestamp;
+    private volatile bool _disposed;
 
     public SherpaParakeetEngine(IModelStore modelStore, IOptions<SttOptions> options, ILogger<SherpaParakeetEngine> logger)
+        : this(
+            () => new SherpaRecognizerHandle(modelStore.ModelPath, options.Value.NumThreads),
+            options,
+            logger,
+            TimeProvider.System)
     {
-        _modelStore = modelStore;
-        _options = options.Value;
-        _logger = logger;
-        var interval = TimeSpan.FromSeconds(SttConstants.IdleCheckIntervalSeconds);
-        _idleTimer = new Timer(_ => UnloadIfIdle(), null, interval, interval);
     }
 
-    public string Transcribe(float[] samples)
+    internal SherpaParakeetEngine(
+        Func<IRecognizerHandle> handleFactory,
+        IOptions<SttOptions> options,
+        ILogger<SherpaParakeetEngine> logger,
+        TimeProvider timeProvider)
     {
-        _gate.Wait();
+        _handleFactory = handleFactory;
+        _options = options.Value;
+        _logger = logger;
+        _timeProvider = timeProvider;
+        _lastUseTimestamp = timeProvider.GetTimestamp();
+        var interval = TimeSpan.FromSeconds(SttConstants.IdleCheckIntervalSeconds);
+        _idleTimer = timeProvider.CreateTimer(_ => UnloadIfIdle(), null, interval, interval);
+    }
+
+    public async Task<string> TranscribeAsync(float[] samples, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _gate.WaitAsync(cancellationToken);
         try
         {
-            _recognizer ??= LoadRecognizer();
-            using var stream = _recognizer.CreateStream();
-            stream.AcceptWaveform(SttConstants.SampleRate, samples);
-            _recognizer.Decode(stream);
-            return stream.Result.Text.Trim();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return await Task.Run(() => DecodeLoaded(samples), cancellationToken);
         }
         finally
         {
-            _lastUseTicks = Environment.TickCount64;
+            _lastUseTimestamp = _timeProvider.GetTimestamp();
             _gate.Release();
         }
     }
@@ -60,8 +73,9 @@ public sealed class SherpaParakeetEngine : IRecognizerEngine, IDisposable
         _gate.Wait();
         try
         {
-            _recognizer?.Dispose();
-            _recognizer = null;
+            _disposed = true;
+            _handle?.Dispose();
+            _handle = null;
         }
         finally
         {
@@ -69,23 +83,18 @@ public sealed class SherpaParakeetEngine : IRecognizerEngine, IDisposable
         }
     }
 
-    private OfflineRecognizer LoadRecognizer()
+    private string DecodeLoaded(float[] samples)
     {
-        var stopwatch = Stopwatch.StartNew();
-        var modelPath = _modelStore.ModelPath;
-        var config = new OfflineRecognizerConfig();
-        config.FeatConfig.SampleRate = SttConstants.SampleRate;
-        config.FeatConfig.FeatureDim = SttConstants.FeatureDim;
-        config.ModelConfig.Transducer.Encoder = Path.Combine(modelPath, SttConstants.EncoderFile);
-        config.ModelConfig.Transducer.Decoder = Path.Combine(modelPath, SttConstants.DecoderFile);
-        config.ModelConfig.Transducer.Joiner = Path.Combine(modelPath, SttConstants.JoinerFile);
-        config.ModelConfig.Tokens = Path.Combine(modelPath, SttConstants.TokensFile);
-        config.ModelConfig.NumThreads = _options.NumThreads;
-        config.ModelConfig.ModelType = SttConstants.SherpaModelType;
-        config.DecodingMethod = SttConstants.SherpaDecodingMethod;
-        var recognizer = new OfflineRecognizer(config);
-        _logger.LogInformation("Parakeet model loaded in {ElapsedMs} ms", stopwatch.ElapsedMilliseconds);
-        return recognizer;
+        _handle ??= LoadHandle();
+        return _handle.Decode(samples);
+    }
+
+    private IRecognizerHandle LoadHandle()
+    {
+        var started = _timeProvider.GetTimestamp();
+        var handle = _handleFactory();
+        _logger.LogInformation("Parakeet model loaded in {ElapsedMs} ms", _timeProvider.GetElapsedTime(started).TotalMilliseconds);
+        return handle;
     }
 
     private void UnloadIfIdle()
@@ -97,12 +106,12 @@ public sealed class SherpaParakeetEngine : IRecognizerEngine, IDisposable
 
         try
         {
-            var idleMilliseconds = Environment.TickCount64 - _lastUseTicks;
-            if (_recognizer is not null && idleMilliseconds > _options.IdleUnloadSeconds * (long)MillisecondsPerSecond)
+            var idle = _timeProvider.GetElapsedTime(_lastUseTimestamp);
+            if (_handle is not null && idle > TimeSpan.FromSeconds(_options.IdleUnloadSeconds))
             {
-                _recognizer.Dispose();
-                _recognizer = null;
-                _logger.LogInformation("Parakeet model unloaded after {IdleSeconds} s idle", idleMilliseconds / MillisecondsPerSecond);
+                _handle.Dispose();
+                _handle = null;
+                _logger.LogInformation("Parakeet model unloaded after {IdleSeconds} s idle", (long)idle.TotalSeconds);
             }
         }
         finally

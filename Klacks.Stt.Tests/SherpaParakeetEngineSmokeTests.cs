@@ -17,7 +17,7 @@ public class SherpaParakeetEngineSmokeTests
     private const string ExpectedWord = "Mitarbeiter";
 
     [Test]
-    public void Transcribe_GermanQuestion_ContainsMitarbeiter()
+    public async Task Transcribe_GermanQuestion_ContainsMitarbeiter()
     {
         var modelDirectory = Environment.GetEnvironmentVariable(ModelDirectoryVariable) ?? DefaultModelDirectory;
         var modelStore = Substitute.For<IModelStore>();
@@ -27,7 +27,7 @@ public class SherpaParakeetEngineSmokeTests
         using var engine = new SherpaParakeetEngine(modelStore, options, NullLogger<SherpaParakeetEngine>.Instance);
         var service = new TranscriptionService(engine, modelStore);
 
-        var outcome = service.Transcribe(File.ReadAllBytes(SampleWavPath), "de");
+        var outcome = await service.TranscribeAsync(File.ReadAllBytes(SampleWavPath), "de", CancellationToken.None);
 
         TestContext.Out.WriteLine(outcome.Text);
         outcome.Status.ShouldBe(TranscriptionStatus.Ok);

@@ -4,5 +4,5 @@ namespace Klacks.Stt.Domain;
 
 public interface IRecognizerEngine
 {
-    string Transcribe(float[] samples);
+    Task<string> TranscribeAsync(float[] samples, CancellationToken cancellationToken);
 }

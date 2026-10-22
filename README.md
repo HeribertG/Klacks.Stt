@@ -47,6 +47,9 @@ curl -X POST localhost:8099/v1/models/parakeet-tdt-0.6b-v3-int8
 curl -F file=@sample.wav -F language=de localhost:8099/v1/audio/transcriptions
 ```
 
+A bind-mounted `/models` directory must be writable by the container user (`app`, uid 1654), for example
+`chown 1654 /srv/klacks-stt-models`; named volumes are initialised with the right owner.
+
 From source: `dotnet run --project Klacks.Stt` with `Stt__ModelDirectory` set. Tests: `dotnet test Klacks.Stt.Tests`.
 The test that runs the real model is explicit: set `KLACKS_STT_MODEL_DIR` to a folder containing the extracted
 model folder and run `dotnet test --filter Category=Model`.
@@ -56,4 +59,5 @@ On Windows the same binary runs as the service `KlacksStt` (`UseWindowsService`)
 ## Licence
 
 Klacks.Stt is AGPL-3.0-only (see `LICENSE`). The speech model is CC-BY-4.0 by NVIDIA, converted by k2-fsa; see
-`NOTICE` for attributions of the model and third-party components.
+`NOTICE` for attributions of the model and `THIRD-PARTY-LICENSES` for the full licence texts of the bundled components
+(sherpa-onnx, ONNX Runtime, SharpZipLib). Both files ship in the Docker image under `/app` and in published output.

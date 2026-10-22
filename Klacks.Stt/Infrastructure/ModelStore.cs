@@ -1,0 +1,178 @@
+// Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
+
+/// <summary>
+/// Downloads the pinned Parakeet model archive, verifies its SHA-256, extracts it atomically into the model directory
+/// and reports whether all model files are present. One installation runs at a time.
+/// </summary>
+/// <param name="httpClientFactory">Provides the HTTP client used for the archive download</param>
+/// <param name="options">Supplies the model directory</param>
+/// <param name="logger">Logs download, verification and extraction</param>
+/// <param name="archiveUrl">Archive location; defaults to the pinned constant, overridable for tests</param>
+/// <param name="archiveSha256">Expected archive hash; defaults to the pinned constant, overridable for tests</param>
+namespace Klacks.Stt.Infrastructure;
+
+using System.Formats.Tar;
+using System.Security.Cryptography;
+using ICSharpCode.SharpZipLib.BZip2;
+using Klacks.Stt.Application;
+using Klacks.Stt.Domain;
+using Microsoft.Extensions.Options;
+
+public class ModelStore : IModelStore
+{
+    private const int CopyBufferSize = 81920;
+
+    private static readonly string[] RequiredFiles =
+    [
+        SttConstants.EncoderFile,
+        SttConstants.DecoderFile,
+        SttConstants.JoinerFile,
+        SttConstants.TokensFile,
+    ];
+
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly SttOptions _options;
+    private readonly ILogger<ModelStore> _logger;
+    private readonly string _archiveUrl;
+    private readonly string _archiveSha256;
+    private readonly SemaphoreSlim _installLock = new(1, 1);
+
+    public ModelStore(IHttpClientFactory httpClientFactory, IOptions<SttOptions> options, ILogger<ModelStore> logger)
+        : this(httpClientFactory, options, logger, SttConstants.ModelArchiveUrl, SttConstants.ModelArchiveSha256)
+    {
+    }
+
+    internal ModelStore(
+        IHttpClientFactory httpClientFactory,
+        IOptions<SttOptions> options,
+        ILogger<ModelStore> logger,
+        string archiveUrl,
+        string archiveSha256)
+    {
+        _httpClientFactory = httpClientFactory;
+        _options = options.Value;
+        _logger = logger;
+        _archiveUrl = archiveUrl;
+        _archiveSha256 = archiveSha256;
+    }
+
+    public string ModelPath => Path.Combine(_options.ModelDirectory, SttConstants.ModelArchiveRootFolder);
+
+    public bool IsInstalled => RequiredFiles.All(file => File.Exists(Path.Combine(ModelPath, file)));
+
+    public async Task InstallAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsInstalled)
+        {
+            return;
+        }
+
+        await _installLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (IsInstalled)
+            {
+                return;
+            }
+
+            await DownloadVerifyAndExtractAsync(cancellationToken);
+        }
+        finally
+        {
+            _installLock.Release();
+        }
+    }
+
+    private async Task DownloadVerifyAndExtractAsync(CancellationToken cancellationToken)
+    {
+        var workRoot = Path.Combine(_options.ModelDirectory, SttConstants.DownloadFolder);
+        var token = Guid.NewGuid().ToString("N");
+        var archivePath = Path.Combine(workRoot, token + SttConstants.ArchiveExtension);
+        var extractPath = Path.Combine(workRoot, token);
+        Directory.CreateDirectory(extractPath);
+
+        try
+        {
+            await DownloadAsync(archivePath, cancellationToken);
+            await ExtractAsync(archivePath, extractPath, cancellationToken);
+            MoveIntoPlace(extractPath);
+            _logger.LogInformation("Model installed at {ModelPath}", ModelPath);
+        }
+        finally
+        {
+            DeleteQuietly(archivePath);
+            DeleteDirectoryQuietly(extractPath);
+        }
+    }
+
+    private async Task DownloadAsync(string archivePath, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Downloading model archive from {Url}", _archiveUrl);
+        using var client = _httpClientFactory.CreateClient(SttConstants.HttpClientName);
+        using var response = await client.GetAsync(_archiveUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken))
+        await using (var target = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, CopyBufferSize, useAsync: true))
+        {
+            var buffer = new byte[CopyBufferSize];
+            int read;
+            while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+            {
+                hash.AppendData(buffer, 0, read);
+                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+        }
+
+        var actual = Convert.ToHexString(hash.GetHashAndReset());
+        if (!string.Equals(actual, _archiveSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Model archive checksum mismatch");
+        }
+    }
+
+    private static async Task ExtractAsync(string archivePath, string extractPath, CancellationToken cancellationToken)
+    {
+        await using var file = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBufferSize, useAsync: true);
+        await using var decompressed = new BZip2InputStream(file);
+        await TarFile.ExtractToDirectoryAsync(decompressed, extractPath, overwriteFiles: true, cancellationToken);
+    }
+
+    private void MoveIntoPlace(string extractPath)
+    {
+        var extractedModel = Path.Combine(extractPath, SttConstants.ModelArchiveRootFolder);
+        if (!Directory.Exists(extractedModel))
+        {
+            throw new InvalidDataException("Model archive does not contain the expected model folder");
+        }
+
+        DeleteDirectoryQuietly(ModelPath);
+        Directory.Move(extractedModel, ModelPath);
+    }
+
+    private static void DeleteQuietly(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static void DeleteDirectoryQuietly(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+    }
+}

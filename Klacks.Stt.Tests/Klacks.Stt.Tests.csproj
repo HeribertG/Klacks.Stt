@@ -21,6 +21,7 @@
     <Using Include="NUnit.Framework" />
     <Using Include="Shouldly" />
     <Using Include="Klacks.Stt.Application" />
+    <Using Include="Klacks.Stt.Domain" />
     <Using Include="Klacks.Stt.Infrastructure" />
   </ItemGroup>
 </Project>

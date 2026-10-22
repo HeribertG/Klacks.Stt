@@ -14,11 +14,25 @@ languages are rejected with `unsupported_language`; requests without a language 
 | `GET /health` | 200 `{}`; needs no model |
 | `GET /v1/models` | `{ "data": [ { "id": "parakeet-tdt-0.6b-v3-int8" } ] }` when installed, otherwise an empty list |
 | `POST /v1/models/{id}` | Downloads the pinned model archive, verifies its SHA-256 and extracts it. 201 when installed now, 200 when already present, 404 `unknown_model`, 502 `download_failed` |
-| `POST /v1/audio/transcriptions` | Multipart `file` (WAV: PCM 16-bit or float 32-bit, any rate or channel count), optional `language`; `model` and `prompt` are ignored. 200 `{ "text": "..." }`, 400 `unsupported_language` / `invalid_audio`, 503 `model_not_installed` |
+| `POST /v1/audio/transcriptions` | Multipart `file` (WAV: PCM 16-bit or float 32-bit, 8 to 48 kHz, 1 to 8 channels, at most 600 s), optional `language`; `model` and `prompt` are ignored. 200 `{ "text": "..." }`, 400 `unsupported_language` / `invalid_audio`, 413 `payload_too_large` / `audio_too_long`, 429 `busy` (with `Retry-After`), 503 `model_not_installed` |
 
 Errors have the shape `{ "error": { "code": "...", "message": "..." } }`. Audio longer than 25 s is split at the
-quietest 100 ms window between 20 and 25 s and the segments are joined with a space. Request bodies are limited to
-25 MB.
+quietest 100 ms window between 20 and 25 s and the segments are joined with a space.
+
+## Security
+
+- **API key (optional).** Set `Stt__ApiKey` and every endpoint except `GET /health` requires
+  `Authorization: Bearer <key>`; anything else gets 401 `unauthorized`. The key is compared in constant time. With no
+  key (the default) the service is open and logs a warning at startup, so leave it empty only when nothing but
+  trusted callers can reach the port. The caller (Klacks.Api, Klacks.Updater) must send the header once a key is set.
+- **No browsers.** Any request that carries an `Origin` header is refused with 403 `forbidden_origin`, including
+  `/health`. Server-to-server clients never send `Origin`; browsers always do, which blocks CSRF and DNS rebinding.
+- **Host filtering.** `AllowedHosts` defaults to `localhost;127.0.0.1;klacks-stt`; other `Host` values get 400. Add the
+  name your callers use (for example `host.docker.internal`) through the `AllowedHosts` environment variable.
+- **Limits.** Request bodies: 25 MB. Audio: 8 to 48 kHz, 1 to 8 channels, 16-bit PCM or 32-bit float, at most 600 s
+  (checked against the bytes actually uploaded, before any buffer is allocated). At most 2 transcriptions run at once and
+  4 more wait; beyond that the answer is 429 `busy` with `Retry-After: 5`. Kestrel allows 32 concurrent connections,
+  15 s for request headers and a request body rate of at least 1 KB/s after a 5 s grace period.
 
 ## Configuration
 
@@ -29,6 +43,8 @@ Standard ASP.NET Core configuration (`appsettings.json` or environment variables
 | `Stt:ModelDirectory` | `Stt__ModelDirectory` | `/models` | Directory that holds the extracted model folder |
 | `Stt:NumThreads` | `Stt__NumThreads` | `2` | ONNX threads; match the CPU quota |
 | `Stt:IdleUnloadSeconds` | `Stt__IdleUnloadSeconds` | `300` | Unload the model after this many idle seconds |
+| `Stt:ApiKey` | `Stt__ApiKey` | empty | Shared secret for `Authorization: Bearer`; empty disables the check |
+| `AllowedHosts` | `AllowedHosts` | `localhost;127.0.0.1;klacks-stt` | Accepted `Host` headers, separated by `;` |
 | - | `ASPNETCORE_URLS` / `ASPNETCORE_HTTP_PORTS` | image: `8000` | Listen address |
 
 The model is loaded on the first request and needs about 1.1 GB of RAM for 25 s of audio; give the process 2 GB.
@@ -42,10 +58,15 @@ a pinned SHA-256 before extraction.
 ## Run
 
 ```
-docker run --rm -p 8099:8000 -v klacks-stt-models:/models ghcr.io/heribertg/klacks-stt:latest
-curl -X POST localhost:8099/v1/models/parakeet-tdt-0.6b-v3-int8
-curl -F file=@sample.wav -F language=de localhost:8099/v1/audio/transcriptions
+docker run --rm -p 8099:8000 -e Stt__ApiKey=change-me -v klacks-stt-models:/models ghcr.io/heribertg/klacks-stt:<version>
+curl -X POST -H "Authorization: Bearer change-me" localhost:8099/v1/models/parakeet-tdt-0.6b-v3-int8
+curl -H "Authorization: Bearer change-me" -F file=@sample.wav -F language=de localhost:8099/v1/audio/transcriptions
 ```
+
+Image tags: a stable release `vX.Y.Z` publishes `X.Y.Z` and `latest` (a prerelease only its own version); pushes to
+`main` publish `edge` and never move `latest`. Deployments must pin `KLACKS_STT_TAG` to a released version (`X.Y.Z`)
+instead of relying on `latest` or `edge`. The base images in the Dockerfile are pinned by digest and NuGet
+restore is locked (`packages.lock.json`); refresh both deliberately when updating the runtime or a package.
 
 A bind-mounted `/models` directory must be writable by the container user (`app`, uid 1654), for example
 `chown 1654 /srv/klacks-stt-models`; named volumes are initialised with the right owner.

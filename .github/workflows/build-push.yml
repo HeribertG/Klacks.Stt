@@ -4,6 +4,9 @@
 # `COPY Klacks.Stt/...`, so the build context is the repo root with that subdir
 # present — hence `context: .` + `file: ./Klacks.Stt/Dockerfile`.
 #
+# Pushes to main publish :edge only. Stable v* tags publish :X.Y.Z and :latest (prereleases only :X.Y.Z), so a
+# deployment that pins KLACKS_STT_TAG to a released version never receives an untagged main build.
+#
 # After the first push, set the ghcr package `klacks-stt` visibility to public
 # (or ship customers a read-only PAT) so `docker compose pull` works on-prem.
 name: Build & Push Klacks.Stt
@@ -27,8 +30,11 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Restore (locked)
+        run: dotnet restore Klacks.Stt.sln --locked-mode
+
       - name: Test
-        run: dotnet test Klacks.Stt.Tests
+        run: dotnet test Klacks.Stt.Tests --no-restore
 
   build-and-push:
     needs: test
@@ -41,26 +47,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract version
+      - name: Resolve image tags
         id: version
         run: |
+          IMAGE=ghcr.io/heribertg/klacks-stt
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
+            TAGS="$IMAGE:$VERSION"
+            # Move the floating latest tag only for stable releases (no prerelease hyphen).
+            if [ "${VERSION#*-}" = "$VERSION" ]; then
+              TAGS="$TAGS"$'\n'"$IMAGE:latest"
+            fi
           else
-            VERSION="latest"
+            # Pushes to main and manual runs publish :edge only; :latest never follows main.
+            TAGS="$IMAGE:edge"
           fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           {
             echo "tags<<EOF"
-            if [ "$VERSION" = "latest" ]; then
-              echo "ghcr.io/heribertg/klacks-stt:latest"
-            else
-              echo "ghcr.io/heribertg/klacks-stt:$VERSION"
-              # Move floating tags only for stable releases (no prerelease hyphen).
-              if [ "${VERSION#*-}" = "$VERSION" ]; then
-                echo "ghcr.io/heribertg/klacks-stt:latest"
-              fi
-            fi
+            echo "$TAGS"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 

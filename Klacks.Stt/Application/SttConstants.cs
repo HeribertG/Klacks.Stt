@@ -38,4 +38,8 @@ public static class SttConstants
     public const string DownloadFolder = ".download";
     public const string ArchiveExtension = ".tar.bz2";
     public const int IdleCheckIntervalSeconds = 30;
+    public const string ModelsRoute = "/v1/models";
+    public const string ModelInstallRoute = "/v1/models/{**id}";
+    public const string TranscriptionsRoute = "/v1/audio/transcriptions";
+    public const string HealthRoute = "/health";
 }

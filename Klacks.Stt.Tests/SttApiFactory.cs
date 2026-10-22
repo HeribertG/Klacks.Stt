@@ -1,0 +1,26 @@
+// Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
+
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSubstitute;
+
+namespace Klacks.Stt.Tests;
+
+public class SttApiFactory : WebApplicationFactory<Program>
+{
+    public IModelStore ModelStore { get; } = Substitute.For<IModelStore>();
+
+    public IRecognizerEngine Engine { get; } = Substitute.For<IRecognizerEngine>();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IModelStore>();
+            services.RemoveAll<IRecognizerEngine>();
+            services.AddSingleton(ModelStore);
+            services.AddSingleton(Engine);
+        });
+}

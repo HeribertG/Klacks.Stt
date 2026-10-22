@@ -1,0 +1,190 @@
+// Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+
+namespace Klacks.Stt.Tests;
+
+[TestFixture]
+public class SttEndpointsTests
+{
+    private SttApiFactory _factory = null!;
+    private HttpClient _client = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _factory = new SttApiFactory();
+        _client = _factory.CreateClient();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+    }
+
+    [Test]
+    public async Task Health_ReturnsOk()
+    {
+        var response = await _client.GetAsync("/health");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task Models_NotInstalled_ReturnsEmptyList()
+    {
+        _factory.ModelStore.IsInstalled.Returns(false);
+
+        var json = await GetJsonAsync("/v1/models");
+
+        json.GetProperty("data").GetArrayLength().ShouldBe(0);
+    }
+
+    [Test]
+    public async Task Models_Installed_ReturnsModelId()
+    {
+        _factory.ModelStore.IsInstalled.Returns(true);
+
+        var json = await GetJsonAsync("/v1/models");
+
+        json.GetProperty("data")[0].GetProperty("id").GetString().ShouldBe(SttConstants.ModelId);
+    }
+
+    [Test]
+    public async Task InstallModel_UnknownId_Returns404()
+    {
+        var response = await _client.PostAsync("/v1/models/some-other-model", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await ErrorCodeAsync(response)).ShouldBe("unknown_model");
+        await _factory.ModelStore.DidNotReceiveWithAnyArgs().InstallAsync(default);
+    }
+
+    [Test]
+    public async Task InstallModel_NotInstalled_InstallsAndReturns201()
+    {
+        _factory.ModelStore.IsInstalled.Returns(false);
+
+        var response = await _client.PostAsync($"/v1/models/{SttConstants.ModelId}", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        await _factory.ModelStore.Received(1).InstallAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task InstallModel_AlreadyInstalled_Returns200WithoutDownload()
+    {
+        _factory.ModelStore.IsInstalled.Returns(true);
+
+        var response = await _client.PostAsync($"/v1/models/{SttConstants.ModelId}", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await _factory.ModelStore.DidNotReceiveWithAnyArgs().InstallAsync(default);
+    }
+
+    [Test]
+    public async Task InstallModel_DownloadFails_Returns502()
+    {
+        _factory.ModelStore.IsInstalled.Returns(false);
+        _factory.ModelStore.InstallAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException("offline"));
+
+        var response = await _client.PostAsync($"/v1/models/{SttConstants.ModelId}", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
+        (await ErrorCodeAsync(response)).ShouldBe("download_failed");
+    }
+
+    [Test]
+    public async Task Transcribe_UnsupportedLanguage_Returns400WithCode()
+    {
+        var response = await _client.PostAsync("/v1/audio/transcriptions", AudioForm("ja"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ErrorCodeAsync(response)).ShouldBe("unsupported_language");
+    }
+
+    [Test]
+    public async Task Transcribe_Supported_ReturnsText()
+    {
+        _factory.ModelStore.IsInstalled.Returns(true);
+        _factory.Engine.Transcribe(Arg.Any<float[]>()).Returns("Hallo Welt");
+
+        var response = await _client.PostAsync("/v1/audio/transcriptions", AudioForm("de"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        json.GetProperty("text").GetString().ShouldBe("Hallo Welt");
+    }
+
+    [Test]
+    public async Task Transcribe_MissingFile_Returns400()
+    {
+        var form = new MultipartFormDataContent { { new StringContent("de"), "language" } };
+
+        var response = await _client.PostAsync("/v1/audio/transcriptions", form);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ErrorCodeAsync(response)).ShouldBe("invalid_audio");
+    }
+
+    [Test]
+    public async Task Transcribe_NotMultipart_Returns400()
+    {
+        var response = await _client.PostAsync("/v1/audio/transcriptions", new StringContent("x"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Test]
+    public async Task Transcribe_ModelMissing_Returns503()
+    {
+        _factory.ModelStore.IsInstalled.Returns(false);
+
+        var response = await _client.PostAsync("/v1/audio/transcriptions", AudioForm("de"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await ErrorCodeAsync(response)).ShouldBe("model_not_installed");
+    }
+
+    [Test]
+    public async Task Transcribe_GarbageAudio_Returns400()
+    {
+        _factory.ModelStore.IsInstalled.Returns(true);
+        var form = new MultipartFormDataContent
+        {
+            { new ByteArrayContent("not audio"u8.ToArray()), "file", "audio.wav" },
+            { new StringContent("de"), "language" },
+        };
+
+        var response = await _client.PostAsync("/v1/audio/transcriptions", form);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ErrorCodeAsync(response)).ShouldBe("invalid_audio");
+    }
+
+    private static MultipartFormDataContent AudioForm(string language)
+    {
+        var wav = TestAudio.Pcm16Wav(TestAudio.Sine(16000, 1), 16000, 1);
+        return new MultipartFormDataContent
+        {
+            { new ByteArrayContent(wav), "file", "audio.wav" },
+            { new StringContent("whisper-1"), "model" },
+            { new StringContent(language), "language" },
+        };
+    }
+
+    private async Task<JsonElement> GetJsonAsync(string url) =>
+        await _client.GetFromJsonAsync<JsonElement>(url);
+
+    private static async Task<string?> ErrorCodeAsync(HttpResponseMessage response)
+    {
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return json.GetProperty("error").GetProperty("code").GetString();
+    }
+}

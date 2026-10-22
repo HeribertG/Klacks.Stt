@@ -10,6 +10,7 @@ using System.Globalization;
 using Klacks.Stt.Application;
 using Klacks.Stt.Domain;
 using Microsoft.AspNetCore.Mvc;
+using static Klacks.Stt.Presentation.ErrorResults;
 
 public static class SttEndpoints
 {
@@ -134,7 +135,4 @@ public static class SttEndpoints
 
     private static IResult MissingFile() =>
         Error(StatusCodes.Status400BadRequest, SttConstants.ErrorInvalidAudio, $"Multipart field '{SttConstants.FormFieldFile}' is required.");
-
-    private static IResult Error(int statusCode, string code, string message) =>
-        Results.Json(new ErrorResponse(new ErrorBody(code, message)), statusCode: statusCode);
 }

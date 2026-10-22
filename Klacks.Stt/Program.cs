@@ -10,6 +10,7 @@ using Klacks.Stt.Domain;
 using Klacks.Stt.Infrastructure;
 using Klacks.Stt.Presentation;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService(options => options.ServiceName = SttConstants.WindowsServiceName);
@@ -34,6 +35,12 @@ builder.Services.AddSingleton<TranscriptionService>();
 builder.Services.AddSingleton(new TranscriptionGate(SttConstants.MaxConcurrentTranscriptions, SttConstants.MaxQueuedTranscriptions));
 
 var app = builder.Build();
+if (!app.Services.GetRequiredService<IOptions<SttOptions>>().Value.HasApiKey)
+{
+    app.Logger.LogWarning(SttConstants.ApiKeyMissingWarning);
+}
+
+app.UseMiddleware<RequestGuardMiddleware>();
 app.MapSttEndpoints();
 app.Run();
 

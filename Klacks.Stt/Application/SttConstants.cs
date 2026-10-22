@@ -35,6 +35,11 @@ public static class SttConstants
     public const string ErrorPayloadTooLarge = "payload_too_large";
     public const string ErrorAudioTooLong = "audio_too_long";
     public const string ErrorBusy = "busy";
+    public const string ErrorUnauthorized = "unauthorized";
+    public const string ErrorForbiddenOrigin = "forbidden_origin";
+    public const string BearerScheme = "Bearer";
+    public const string BearerSchemeSeparator = " ";
+    public const string ApiKeyMissingWarning = "Stt:ApiKey is not set: every endpoint except /health accepts unauthenticated requests. Set Stt__ApiKey unless only trusted callers can reach this service.";
     public const int MinWavSampleRate = 8000;
     public const int MaxWavSampleRate = 48000;
     public const int MaxWavChannels = 8;

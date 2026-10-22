@@ -6,6 +6,7 @@
 /// <param name="ModelDirectory">Directory holding the extracted model folder</param>
 /// <param name="NumThreads">ONNX intra-op threads; match the container CPU quota</param>
 /// <param name="IdleUnloadSeconds">Unload the recognizer after this many seconds without a request</param>
+/// <param name="ApiKey">Optional shared secret; when set, every endpoint except GET /health requires "Authorization: Bearer key"</param>
 namespace Klacks.Stt.Application;
 
 public class SttOptions
@@ -17,6 +18,10 @@ public class SttOptions
     public int NumThreads { get; set; } = 2;
 
     public int IdleUnloadSeconds { get; set; } = 300;
+
+    public string ApiKey { get; set; } = string.Empty;
+
+    public bool HasApiKey => !string.IsNullOrWhiteSpace(ApiKey);
 
     public bool IsValid() => NumThreads > 0 && IdleUnloadSeconds > 0 && !string.IsNullOrWhiteSpace(ModelDirectory);
 }

@@ -1,0 +1,10 @@
+Klacks.Stt — Copyright (c) Heribert Gasparoli — AGPL-3.0-only (see LICENSE)
+
+Speech model (downloaded at install time, not part of this repository):
+Parakeet TDT 0.6B v3 — Copyright (c) NVIDIA Corporation — CC-BY-4.0
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 — https://creativecommons.org/licenses/by/4.0/
+Modified: converted to ONNX and quantized to int8 by the k2-fsa/sherpa-onnx project.
+
+sherpa-onnx — Copyright (c) Xiaomi Corporation and contributors — Apache-2.0
+onnxruntime — Copyright (c) Microsoft Corporation — MIT
+SharpZipLib — Copyright (c) ICSharpCode — MIT

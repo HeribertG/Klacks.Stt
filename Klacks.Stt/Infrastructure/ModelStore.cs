@@ -9,10 +9,12 @@
 /// <param name="logger">Logs download, verification and extraction</param>
 /// <param name="archiveUrl">Archive location; defaults to the pinned constant, overridable for tests</param>
 /// <param name="archiveSha256">Expected archive hash; defaults to the pinned constant, overridable for tests</param>
+/// <param name="maxArchiveBytes">Maximum accepted archive size; defaults to the pinned size, overridable for tests</param>
 namespace Klacks.Stt.Infrastructure;
 
 using System.Formats.Tar;
 using System.Security.Cryptography;
+using ICSharpCode.SharpZipLib;
 using ICSharpCode.SharpZipLib.BZip2;
 using Klacks.Stt.Application;
 using Klacks.Stt.Domain;
@@ -35,10 +37,17 @@ public class ModelStore : IModelStore
     private readonly ILogger<ModelStore> _logger;
     private readonly string _archiveUrl;
     private readonly string _archiveSha256;
+    private readonly long _maxArchiveBytes;
     private readonly SemaphoreSlim _installLock = new(1, 1);
 
     public ModelStore(IHttpClientFactory httpClientFactory, IOptions<SttOptions> options, ILogger<ModelStore> logger)
-        : this(httpClientFactory, options, logger, SttConstants.ModelArchiveUrl, SttConstants.ModelArchiveSha256)
+        : this(
+            httpClientFactory,
+            options,
+            logger,
+            SttConstants.ModelArchiveUrl,
+            SttConstants.ModelArchiveSha256,
+            SttConstants.ModelArchiveBytes)
     {
     }
 
@@ -47,13 +56,15 @@ public class ModelStore : IModelStore
         IOptions<SttOptions> options,
         ILogger<ModelStore> logger,
         string archiveUrl,
-        string archiveSha256)
+        string archiveSha256,
+        long maxArchiveBytes)
     {
         _httpClientFactory = httpClientFactory;
         _options = options.Value;
         _logger = logger;
         _archiveUrl = archiveUrl;
         _archiveSha256 = archiveSha256;
+        _maxArchiveBytes = maxArchiveBytes;
     }
 
     public string ModelPath => Path.Combine(_options.ModelDirectory, SttConstants.ModelArchiveRootFolder);
@@ -77,6 +88,11 @@ public class ModelStore : IModelStore
 
             await DownloadVerifyAndExtractAsync(cancellationToken);
         }
+        catch (Exception exception) when (IsInstallFailure(exception, cancellationToken))
+        {
+            _logger.LogError(exception, "Model installation failed");
+            throw new ModelInstallException(SttConstants.ModelInstallFailedMessage, exception);
+        }
         finally
         {
             _installLock.Release();
@@ -86,7 +102,8 @@ public class ModelStore : IModelStore
     private async Task DownloadVerifyAndExtractAsync(CancellationToken cancellationToken)
     {
         var workRoot = Path.Combine(_options.ModelDirectory, SttConstants.DownloadFolder);
-        var token = Guid.NewGuid().ToString("N");
+        DeleteDirectoryQuietly(workRoot);
+        var token = Guid.NewGuid().ToString(SttConstants.WorkFolderGuidFormat);
         var archivePath = Path.Combine(workRoot, token + SttConstants.ArchiveExtension);
         var extractPath = Path.Combine(workRoot, token);
         Directory.CreateDirectory(extractPath);
@@ -117,9 +134,16 @@ public class ModelStore : IModelStore
         await using (var target = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, CopyBufferSize, useAsync: true))
         {
             var buffer = new byte[CopyBufferSize];
+            long total = 0;
             int read;
             while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
             {
+                total += read;
+                if (total > _maxArchiveBytes)
+                {
+                    throw new InvalidDataException("Model archive exceeds the expected size");
+                }
+
                 hash.AppendData(buffer, 0, read);
                 await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             }
@@ -157,7 +181,7 @@ public class ModelStore : IModelStore
         {
             File.Delete(path);
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
         }
     }
@@ -171,8 +195,12 @@ public class ModelStore : IModelStore
                 Directory.Delete(path, recursive: true);
             }
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
         }
     }
+
+    private static bool IsInstallFailure(Exception exception, CancellationToken cancellationToken) =>
+        exception is HttpRequestException or InvalidDataException or IOException or UnauthorizedAccessException or SharpZipBaseException
+        || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested);
 }

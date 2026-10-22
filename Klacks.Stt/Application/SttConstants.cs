@@ -11,6 +11,7 @@ public static class SttConstants
     public const string ModelId = "parakeet-tdt-0.6b-v3-int8";
     public const string ModelArchiveUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
     public const string ModelArchiveSha256 = "5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf";
+    public const long ModelArchiveBytes = 487_170_055;
     public const string ModelArchiveRootFolder = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
     public const string EncoderFile = "encoder.int8.onnx";
     public const string DecoderFile = "decoder.int8.onnx";
@@ -38,6 +39,8 @@ public static class SttConstants
     public const long MaxRequestBodyBytes = 25L * 1024 * 1024;
     public const string DownloadFolder = ".download";
     public const string ArchiveExtension = ".tar.bz2";
+    public const string WorkFolderGuidFormat = "N";
+    public const string ModelInstallFailedMessage = "Model installation failed.";
     public const int IdleCheckIntervalSeconds = 30;
     public const string ModelsRoute = "/v1/models";
     public const string ModelInstallRoute = "/v1/models/{**id}";

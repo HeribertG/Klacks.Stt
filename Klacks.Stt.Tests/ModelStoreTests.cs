@@ -1,5 +1,6 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -48,9 +49,9 @@ public class ModelStoreTests
         var archive = TestModelArchive.BuildValid();
         var (store, _) = CreateStore(archive, new string('0', 64));
 
-        var exception = await Should.ThrowAsync<InvalidDataException>(() => store.InstallAsync());
+        var exception = await Should.ThrowAsync<ModelInstallException>(() => store.InstallAsync());
 
-        exception.Message.ShouldContain("checksum mismatch");
+        exception.InnerException.ShouldBeOfType<InvalidDataException>().Message.ShouldContain("checksum mismatch");
         Directory.Exists(store.ModelPath).ShouldBeFalse();
         DownloadFolderEntries().ShouldBeEmpty();
     }
@@ -82,7 +83,9 @@ public class ModelStoreTests
         var archive = TestModelArchive.Build(["../../escaped.txt"]);
         var (store, _) = CreateStore(archive, TestModelArchive.Sha256Hex(archive));
 
-        await Should.ThrowAsync<IOException>(() => store.InstallAsync());
+        var exception = await Should.ThrowAsync<ModelInstallException>(() => store.InstallAsync());
+
+        exception.InnerException.ShouldBeAssignableTo<IOException>();
 
         File.Exists(Path.Combine(_directory, "escaped.txt")).ShouldBeFalse();
         File.Exists(Path.Combine(Path.GetDirectoryName(_directory)!, "escaped.txt")).ShouldBeFalse();
@@ -90,13 +93,90 @@ public class ModelStoreTests
         DownloadFolderEntries().ShouldBeEmpty();
     }
 
-    private (ModelStore Store, CountingHttpMessageHandler Handler) CreateStore(byte[] payload, string sha256)
+    [Test]
+    public async Task InstallAsync_StaleDownloadLeftoversFromKilledInstall_AreRemoved()
     {
-        var handler = new CountingHttpMessageHandler(payload);
+        var staleFolder = Path.Combine(_directory, SttConstants.DownloadFolder, "stale");
+        Directory.CreateDirectory(staleFolder);
+        var staleFile = Path.Combine(_directory, SttConstants.DownloadFolder, "stale.tar.bz2");
+        File.WriteAllText(staleFile, "partial");
+        var archive = TestModelArchive.BuildValid();
+        var (store, _) = CreateStore(archive, TestModelArchive.Sha256Hex(archive));
+
+        await store.InstallAsync();
+
+        File.Exists(staleFile).ShouldBeFalse();
+        Directory.Exists(staleFolder).ShouldBeFalse();
+        store.IsInstalled.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task InstallAsync_ArchiveLargerThanCap_ThrowsAndLeavesNothingBehind()
+    {
+        const long cap = 1024;
+        var (store, _) = CreateStore(new byte[cap + 1], new string('0', 64), cap);
+
+        var exception = await Should.ThrowAsync<ModelInstallException>(() => store.InstallAsync());
+
+        exception.InnerException.ShouldBeOfType<InvalidDataException>().Message.ShouldContain("exceeds");
+        Directory.Exists(store.ModelPath).ShouldBeFalse();
+        DownloadFolderEntries().ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task InstallAsync_ArchiveExactlyAtCap_Installs()
+    {
+        var archive = TestModelArchive.BuildValid();
+        var (store, _) = CreateStore(archive, TestModelArchive.Sha256Hex(archive), archive.Length);
+
+        await store.InstallAsync();
+
+        store.IsInstalled.ShouldBeTrue();
+    }
+
+    [Test]
+    public async Task InstallAsync_ServerError_ThrowsModelInstallException()
+    {
+        var (store, _) = CreateStore([], string.Empty, status: HttpStatusCode.InternalServerError);
+
+        var exception = await Should.ThrowAsync<ModelInstallException>(() => store.InstallAsync());
+
+        exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        exception.Message.ShouldBe(SttConstants.ModelInstallFailedMessage);
+    }
+
+    [Test]
+    public async Task InstallAsync_DownloadTimeout_ThrowsModelInstallException()
+    {
+        var (store, _) = CreateStore([], string.Empty, failure: new TaskCanceledException("timeout"));
+
+        var exception = await Should.ThrowAsync<ModelInstallException>(() => store.InstallAsync());
+
+        exception.InnerException.ShouldBeOfType<TaskCanceledException>();
+    }
+
+    [Test]
+    public async Task InstallAsync_CallerCancelled_PropagatesCancellation()
+    {
+        var (store, _) = CreateStore([], string.Empty, failure: new TaskCanceledException("cancelled"));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => store.InstallAsync(cts.Token));
+    }
+
+    private (ModelStore Store, CountingHttpMessageHandler Handler) CreateStore(
+        byte[] payload,
+        string sha256,
+        long maxArchiveBytes = SttConstants.ModelArchiveBytes,
+        HttpStatusCode status = HttpStatusCode.OK,
+        Exception? failure = null)
+    {
+        var handler = new CountingHttpMessageHandler(payload, status, failure);
         var factory = Substitute.For<IHttpClientFactory>();
         factory.CreateClient(SttConstants.HttpClientName).Returns(_ => new HttpClient(handler, disposeHandler: false));
         var options = Options.Create(new SttOptions { ModelDirectory = _directory });
-        var store = new ModelStore(factory, options, NullLogger<ModelStore>.Instance, ArchiveUrl, sha256);
+        var store = new ModelStore(factory, options, NullLogger<ModelStore>.Instance, ArchiveUrl, sha256, maxArchiveBytes);
         return (store, handler);
     }
 

@@ -31,7 +31,6 @@ public static class SttEndpoints
     private static async Task<IResult> InstallModelAsync(
         string id,
         IModelStore modelStore,
-        ILogger<IModelStore> logger,
         CancellationToken cancellationToken)
     {
         if (!string.Equals(Uri.UnescapeDataString(id), SttConstants.ModelId, StringComparison.Ordinal))
@@ -49,16 +48,16 @@ public static class SttEndpoints
             await modelStore.InstallAsync(cancellationToken);
             return Results.StatusCode(StatusCodes.Status201Created);
         }
-        catch (Exception exception) when (exception is HttpRequestException or InvalidDataException or IOException)
+        catch (ModelInstallException)
         {
-            logger.LogError(exception, "Model installation failed");
-            return Error(StatusCodes.Status502BadGateway, SttConstants.ErrorDownloadFailed, exception.Message);
+            return Error(StatusCodes.Status502BadGateway, SttConstants.ErrorDownloadFailed, "The model could not be installed. See the service log for details.");
         }
     }
 
     private static async Task<IResult> TranscribeAsync(
         HttpRequest request,
         TranscriptionService transcriptionService,
+        ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
         if (!request.HasFormContentType)
@@ -66,7 +65,20 @@ public static class SttEndpoints
             return MissingFile();
         }
 
-        var form = await request.ReadFormAsync(cancellationToken);
+        IFormCollection form;
+        try
+        {
+            form = await request.ReadFormAsync(cancellationToken);
+        }
+        catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return Error(StatusCodes.Status413PayloadTooLarge, SttConstants.ErrorPayloadTooLarge, "The request body is too large.");
+        }
+        catch (Exception exception) when (exception is InvalidDataException or BadHttpRequestException)
+        {
+            return Error(StatusCodes.Status400BadRequest, SttConstants.ErrorInvalidAudio, "The multipart body could not be read.");
+        }
+
         var file = form.Files.GetFile(SttConstants.FormFieldFile);
         if (file is null)
         {
@@ -77,7 +89,17 @@ public static class SttEndpoints
         await file.CopyToAsync(buffer, cancellationToken);
         var language = form[SttConstants.FormFieldLanguage].ToString();
 
-        var outcome = await transcriptionService.TranscribeAsync(buffer.ToArray(), language, cancellationToken);
+        TranscriptionOutcome outcome;
+        try
+        {
+            outcome = await transcriptionService.TranscribeAsync(buffer.ToArray(), language, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            loggerFactory.CreateLogger(typeof(SttEndpoints).FullName!).LogError(exception, "Transcription failed");
+            return Error(StatusCodes.Status500InternalServerError, SttConstants.ErrorTranscriptionFailed, "The audio could not be transcribed.");
+        }
+
         return outcome.Status switch
         {
             TranscriptionStatus.Ok => Results.Ok(new TranscriptionResponse(outcome.Text)),

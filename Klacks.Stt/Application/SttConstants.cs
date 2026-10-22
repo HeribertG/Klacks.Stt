@@ -31,6 +31,9 @@ public static class SttConstants
     public const string ErrorUnknownModel = "unknown_model";
     public const string ErrorInvalidAudio = "invalid_audio";
     public const string ErrorDownloadFailed = "download_failed";
+    public const string ErrorTranscriptionFailed = "transcription_failed";
+    public const string ErrorPayloadTooLarge = "payload_too_large";
+    public const string InvalidOptionsMessage = "Stt options are invalid: NumThreads and IdleUnloadSeconds must be positive and ModelDirectory must be set.";
     public const string FormFieldFile = "file";
     public const string FormFieldLanguage = "language";
     public const string HttpClientName = "ModelDownload";

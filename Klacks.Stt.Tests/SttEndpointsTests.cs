@@ -3,6 +3,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -11,6 +13,8 @@ namespace Klacks.Stt.Tests;
 [TestFixture]
 public class SttEndpointsTests
 {
+    private const string LeakedPath = "/secret/models/path";
+
     private SttApiFactory _factory = null!;
     private HttpClient _client = null!;
 
@@ -92,12 +96,14 @@ public class SttEndpointsTests
     public async Task InstallModel_DownloadFails_Returns502()
     {
         _factory.ModelStore.IsInstalled.Returns(false);
-        _factory.ModelStore.InstallAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException("offline"));
+        _factory.ModelStore.InstallAsync(Arg.Any<CancellationToken>())
+            .ThrowsAsync(new ModelInstallException(SttConstants.ModelInstallFailedMessage, new IOException(LeakedPath)));
 
         var response = await _client.PostAsync($"/v1/models/{SttConstants.ModelId}", null);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
         (await ErrorCodeAsync(response)).ShouldBe("download_failed");
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain(LeakedPath);
     }
 
     [Test]
@@ -166,6 +172,58 @@ public class SttEndpointsTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await ErrorCodeAsync(response)).ShouldBe("invalid_audio");
+    }
+
+    [Test]
+    public async Task Transcribe_EngineThrows_Returns500WithoutDetails()
+    {
+        _factory.ModelStore.IsInstalled.Returns(true);
+        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException(LeakedPath));
+
+        var response = await _client.PostAsync("/v1/audio/transcriptions", AudioForm("de"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await ErrorCodeAsync(response)).ShouldBe("transcription_failed");
+        (await response.Content.ReadAsStringAsync()).ShouldNotContain(LeakedPath);
+    }
+
+    [Test]
+    public async Task Transcribe_MultipartWithoutBoundary_Returns400()
+    {
+        var content = new StringContent("garbage", System.Text.Encoding.UTF8, "multipart/form-data");
+
+        var response = await _client.PostAsync("/v1/audio/transcriptions", content);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ErrorCodeAsync(response)).ShouldBe("invalid_audio");
+    }
+
+    [Test]
+    public async Task Transcribe_BodyOverLimit_Returns413()
+    {
+        var form = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(new byte[SttConstants.MaxRequestBodyBytes + 1]), "file", "audio.wav" },
+        };
+
+        using var kestrelFactory = new SttApiFactory();
+        kestrelFactory.UseKestrel();
+        using var client = kestrelFactory.CreateClient();
+        client.DefaultRequestHeaders.ExpectContinue = true;
+
+        var response = await client.PostAsync("/v1/audio/transcriptions", form);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        (await ErrorCodeAsync(response)).ShouldBe("payload_too_large");
+    }
+
+    [Test]
+    public void Startup_InvalidOptions_FailsFast()
+    {
+        using var invalid = _factory.WithWebHostBuilder(builder => builder.UseSetting("Stt:NumThreads", "0"));
+
+        Should.Throw<OptionsValidationException>(() => invalid.CreateClient());
     }
 
     private static MultipartFormDataContent AudioForm(string language)

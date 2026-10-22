@@ -12,7 +12,10 @@ using Klacks.Stt.Presentation;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService(options => options.ServiceName = SttConstants.WindowsServiceName);
-builder.Services.Configure<SttOptions>(builder.Configuration.GetSection(SttOptions.SectionName));
+builder.Services.AddOptions<SttOptions>()
+    .Bind(builder.Configuration.GetSection(SttOptions.SectionName))
+    .Validate(options => options.IsValid(), SttConstants.InvalidOptionsMessage)
+    .ValidateOnStart();
 builder.Services.AddHttpClient(
     SttConstants.HttpClientName,
     client => client.Timeout = TimeSpan.FromMinutes(SttConstants.ModelDownloadTimeoutMinutes));

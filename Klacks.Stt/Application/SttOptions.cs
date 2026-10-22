@@ -17,4 +17,6 @@ public class SttOptions
     public int NumThreads { get; set; } = 2;
 
     public int IdleUnloadSeconds { get; set; } = 300;
+
+    public bool IsValid() => NumThreads > 0 && IdleUnloadSeconds > 0 && !string.IsNullOrWhiteSpace(ModelDirectory);
 }

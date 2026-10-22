@@ -37,4 +37,5 @@ public static class SttConstants
     public const long MaxRequestBodyBytes = 25L * 1024 * 1024;
     public const string DownloadFolder = ".download";
     public const string ArchiveExtension = ".tar.bz2";
+    public const int IdleCheckIntervalSeconds = 30;
 }

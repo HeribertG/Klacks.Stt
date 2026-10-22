@@ -8,7 +8,6 @@
 namespace Klacks.Stt.Application;
 
 using Klacks.Stt.Domain;
-using Klacks.Stt.Infrastructure;
 
 public class TranscriptionService(IRecognizerEngine engine, IModelStore modelStore)
 {

@@ -4,11 +4,10 @@
 /// Decodes RIFF/WAVE bytes (PCM 16-bit or IEEE float 32-bit, any channel count and sample rate) into mono float
 /// samples at the recognizer sample rate.
 /// </summary>
-namespace Klacks.Stt.Infrastructure;
+namespace Klacks.Stt.Application;
 
 using System.Buffers.Binary;
 using System.Text;
-using Klacks.Stt.Application;
 
 public static class WavDecoder
 {
@@ -25,6 +24,13 @@ public static class WavDecoder
     private const int FloatBitsPerSample = 32;
     private const float Pcm16Scale = 32768f;
     private const int FourCcLength = 4;
+    private const int BitsPerByte = 8;
+    private const int ChunkPaddingMask = 1;
+    private const int RiffIdOffset = 0;
+    private const int WaveIdOffset = 8;
+    private const int ChannelsOffset = 2;
+    private const int SampleRateOffset = 4;
+    private const int BitsPerSampleOffset = 14;
 
     public static float[] Decode(byte[] wav)
     {
@@ -36,7 +42,7 @@ public static class WavDecoder
 
     private static WavFormat ReadChunks(byte[] wav, out int dataOffset, out int dataLength)
     {
-        if (wav.Length < RiffHeaderSize || ReadId(wav, 0) != RiffId || ReadId(wav, 8) != WaveId)
+        if (wav.Length < RiffHeaderSize || ReadId(wav, RiffIdOffset) != RiffId || ReadId(wav, WaveIdOffset) != WaveId)
         {
             throw new InvalidDataException("Unsupported WAV format: missing RIFF/WAVE header");
         }
@@ -65,7 +71,7 @@ public static class WavDecoder
                 return format;
             }
 
-            var next = (long)bodyStart + size + (size & 1);
+            var next = (long)bodyStart + size + (size & ChunkPaddingMask);
             if (next > wav.Length)
             {
                 break;
@@ -86,9 +92,9 @@ public static class WavDecoder
 
         var span = wav.AsSpan(bodyStart);
         var tag = BinaryPrimitives.ReadUInt16LittleEndian(span);
-        var channels = BinaryPrimitives.ReadUInt16LittleEndian(span[2..]);
-        var sampleRate = BinaryPrimitives.ReadInt32LittleEndian(span[4..]);
-        var bits = BinaryPrimitives.ReadUInt16LittleEndian(span[14..]);
+        var channels = BinaryPrimitives.ReadUInt16LittleEndian(span[ChannelsOffset..]);
+        var sampleRate = BinaryPrimitives.ReadInt32LittleEndian(span[SampleRateOffset..]);
+        var bits = BinaryPrimitives.ReadUInt16LittleEndian(span[BitsPerSampleOffset..]);
 
         var supported = (tag == FormatTagPcm && bits == PcmBitsPerSample)
             || (tag == FormatTagFloat && bits == FloatBitsPerSample);
@@ -102,7 +108,7 @@ public static class WavDecoder
 
     private static float[] ReadSamples(byte[] wav, int offset, int length, WavFormat format)
     {
-        var bytesPerSample = format.BitsPerSample / 8;
+        var bytesPerSample = format.BitsPerSample / BitsPerByte;
         var count = length / bytesPerSample;
         var samples = new float[count];
         var span = wav.AsSpan(offset);

@@ -6,6 +6,7 @@
 /// </summary>
 namespace Klacks.Stt.Presentation;
 
+using System.Globalization;
 using Klacks.Stt.Application;
 using Klacks.Stt.Domain;
 using Microsoft.AspNetCore.Mvc;
@@ -57,6 +58,7 @@ public static class SttEndpoints
     private static async Task<IResult> TranscribeAsync(
         HttpRequest request,
         TranscriptionService transcriptionService,
+        TranscriptionGate gate,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
@@ -85,14 +87,25 @@ public static class SttEndpoints
             return MissingFile();
         }
 
-        using var buffer = new MemoryStream();
-        await file.CopyToAsync(buffer, cancellationToken);
         var language = form[SttConstants.FormFieldLanguage].ToString();
+
+        using var lease = await gate.TryEnterAsync(cancellationToken);
+        if (lease is null)
+        {
+            request.HttpContext.Response.Headers.RetryAfter = SttConstants.BusyRetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return Error(StatusCodes.Status429TooManyRequests, SttConstants.ErrorBusy, "The service is busy. Retry later.");
+        }
+
+        var wav = new byte[file.Length];
+        await using (var upload = file.OpenReadStream())
+        {
+            await upload.ReadExactlyAsync(wav, cancellationToken);
+        }
 
         TranscriptionOutcome outcome;
         try
         {
-            outcome = await transcriptionService.TranscribeAsync(buffer.ToArray(), language, cancellationToken);
+            outcome = await transcriptionService.TranscribeAsync(wav, language, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -107,6 +120,10 @@ public static class SttEndpoints
                 StatusCodes.Status400BadRequest,
                 SttConstants.ErrorUnsupportedLanguage,
                 $"Language '{language}' is not supported by Parakeet."),
+            TranscriptionStatus.AudioTooLong => Error(
+                StatusCodes.Status413PayloadTooLarge,
+                SttConstants.ErrorAudioTooLong,
+                $"The audio is longer than {SttConstants.MaxAudioSeconds} seconds."),
             TranscriptionStatus.ModelNotInstalled => Error(
                 StatusCodes.Status503ServiceUnavailable,
                 SttConstants.ErrorModelNotInstalled,

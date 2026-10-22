@@ -1,8 +1,8 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// Decodes RIFF/WAVE bytes (PCM 16-bit or IEEE float 32-bit, any channel count and sample rate) into mono float
-/// samples at the recognizer sample rate.
+/// Decodes RIFF/WAVE bytes (PCM 16-bit or IEEE float 32-bit, 1 to 8 channels, 8 to 48 kHz, at most the maximum audio
+/// duration) into mono float samples at the recognizer sample rate.
 /// </summary>
 namespace Klacks.Stt.Application;
 
@@ -35,6 +35,7 @@ public static class WavDecoder
     public static float[] Decode(byte[] wav)
     {
         var format = ReadChunks(wav, out var dataOffset, out var dataLength);
+        EnsureWithinDurationLimit(dataLength, format);
         var interleaved = ReadSamples(wav, dataOffset, dataLength, format);
         var mono = ToMono(interleaved, format.Channels);
         return Resample(mono, format.SampleRate, SttConstants.SampleRate);
@@ -98,12 +99,24 @@ public static class WavDecoder
 
         var supported = (tag == FormatTagPcm && bits == PcmBitsPerSample)
             || (tag == FormatTagFloat && bits == FloatBitsPerSample);
-        if (!supported || channels == 0 || sampleRate <= 0)
+        var rangesValid = channels is >= 1 and <= SttConstants.MaxWavChannels
+            && sampleRate is >= SttConstants.MinWavSampleRate and <= SttConstants.MaxWavSampleRate;
+        if (!supported || !rangesValid)
         {
             throw new InvalidDataException($"Unsupported WAV format: tag {tag}, {bits} bit, {channels} channels, {sampleRate} Hz");
         }
 
         return new WavFormat(tag, channels, sampleRate, bits);
+    }
+
+    private static void EnsureWithinDurationLimit(int dataLength, WavFormat format)
+    {
+        var bytesPerFrame = (long)(format.BitsPerSample / BitsPerByte) * format.Channels;
+        var seconds = (double)(dataLength / bytesPerFrame) / format.SampleRate;
+        if (seconds > SttConstants.MaxAudioSeconds)
+        {
+            throw new AudioTooLongException($"Audio exceeds the maximum duration of {SttConstants.MaxAudioSeconds} seconds");
+        }
     }
 
     private static float[] ReadSamples(byte[] wav, int offset, int length, WavFormat format)
@@ -152,7 +165,7 @@ public static class WavDecoder
             return input;
         }
 
-        var length = (int)Math.Round(input.Length * (double)toRate / fromRate);
+        var length = checked((int)Math.Round(input.Length * (double)toRate / fromRate));
         var output = new float[length];
         for (var i = 0; i < length; i++)
         {

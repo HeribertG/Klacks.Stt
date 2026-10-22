@@ -134,5 +134,17 @@ public class TranscriptionServiceTests
         _engine.ReceivedCalls().Count().ShouldBe(1);
     }
 
+    [Test]
+    public async Task TranscribeAsync_AudioOverDurationLimit_ReturnsAudioTooLongWithoutCallingEngine()
+    {
+        var seconds = (int)SttConstants.MaxAudioSeconds + 1;
+        var wav = TestAudio.Pcm16Wav(new short[8000 * seconds], 8000, 1);
+
+        var outcome = await _service.TranscribeAsync(wav, "de", CancellationToken.None);
+
+        outcome.Status.ShouldBe(TranscriptionStatus.AudioTooLong);
+        await _engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
+    }
+
     private static byte[] ShortWav() => TestAudio.Pcm16Wav(TestAudio.Sine(16000, 1), 16000, 1);
 }

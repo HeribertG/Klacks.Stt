@@ -4,6 +4,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -216,6 +220,67 @@ public class SttEndpointsTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
         (await ErrorCodeAsync(response)).ShouldBe("payload_too_large");
+    }
+
+    [Test]
+    public async Task Transcribe_AudioOverDurationLimit_Returns413AudioTooLong()
+    {
+        _factory.ModelStore.IsInstalled.Returns(true);
+        var seconds = (int)SttConstants.MaxAudioSeconds + 1;
+        var form = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(TestAudio.Pcm16Wav(new short[8000 * seconds], 8000, 1)), "file", "audio.wav" },
+            { new StringContent("de"), "language" },
+        };
+
+        var response = await _client.PostAsync("/v1/audio/transcriptions", form);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        (await ErrorCodeAsync(response)).ShouldBe("audio_too_long");
+        await _factory.Engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
+    }
+
+    [Test]
+    public async Task Transcribe_GateFull_Returns429WithRetryAfter()
+    {
+        _factory.ModelStore.IsInstalled.Returns(true);
+        var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                started.TrySetResult();
+                return release.Task;
+            });
+        using var narrow = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TranscriptionGate>();
+            services.AddSingleton(new TranscriptionGate(1, 0));
+        }));
+        using var client = narrow.CreateClient();
+
+        var first = client.PostAsync("/v1/audio/transcriptions", AudioForm("de"));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = await client.PostAsync("/v1/audio/transcriptions", AudioForm("de"));
+        release.SetResult("done");
+        var firstResponse = await first;
+
+        second.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await ErrorCodeAsync(second)).ShouldBe("busy");
+        second.Headers.RetryAfter!.Delta.ShouldBe(TimeSpan.FromSeconds(SttConstants.BusyRetryAfterSeconds));
+        firstResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public void Kestrel_LimitsAreHardened()
+    {
+        var limits = _factory.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.Limits;
+
+        limits.MaxConcurrentConnections.ShouldBe(SttConstants.KestrelMaxConcurrentConnections);
+        limits.RequestHeadersTimeout.ShouldBe(TimeSpan.FromSeconds(SttConstants.RequestHeadersTimeoutSeconds));
+        limits.MinRequestBodyDataRate.ShouldNotBeNull();
+        limits.MinRequestBodyDataRate!.BytesPerSecond.ShouldBe(SttConstants.MinRequestBodyBytesPerSecond);
+        limits.MinRequestBodyDataRate.GracePeriod.ShouldBe(TimeSpan.FromSeconds(SttConstants.MinRequestBodyGraceSeconds));
     }
 
     [Test]

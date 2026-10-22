@@ -8,4 +8,5 @@ public enum TranscriptionStatus
     UnsupportedLanguage,
     ModelNotInstalled,
     InvalidAudio,
+    AudioTooLong,
 }

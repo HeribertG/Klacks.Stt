@@ -9,9 +9,18 @@ using Klacks.Stt.Application;
 using Klacks.Stt.Domain;
 using Klacks.Stt.Infrastructure;
 using Klacks.Stt.Presentation;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService(options => options.ServiceName = SttConstants.WindowsServiceName);
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxConcurrentConnections = SttConstants.KestrelMaxConcurrentConnections;
+    options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(SttConstants.RequestHeadersTimeoutSeconds);
+    options.Limits.MinRequestBodyDataRate = new MinDataRate(
+        SttConstants.MinRequestBodyBytesPerSecond,
+        TimeSpan.FromSeconds(SttConstants.MinRequestBodyGraceSeconds));
+});
 builder.Services.AddOptions<SttOptions>()
     .Bind(builder.Configuration.GetSection(SttOptions.SectionName))
     .Validate(options => options.IsValid(), SttConstants.InvalidOptionsMessage)
@@ -22,6 +31,7 @@ builder.Services.AddHttpClient(
 builder.Services.AddSingleton<IModelStore, ModelStore>();
 builder.Services.AddSingleton<IRecognizerEngine, SherpaParakeetEngine>();
 builder.Services.AddSingleton<TranscriptionService>();
+builder.Services.AddSingleton(new TranscriptionGate(SttConstants.MaxConcurrentTranscriptions, SttConstants.MaxQueuedTranscriptions));
 
 var app = builder.Build();
 app.MapSttEndpoints();

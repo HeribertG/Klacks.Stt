@@ -31,6 +31,10 @@ public class TranscriptionService(IRecognizerEngine engine, IModelStore modelSto
         {
             samples = WavDecoder.Decode(wav);
         }
+        catch (AudioTooLongException)
+        {
+            return new TranscriptionOutcome(TranscriptionStatus.AudioTooLong, string.Empty);
+        }
         catch (InvalidDataException)
         {
             return new TranscriptionOutcome(TranscriptionStatus.InvalidAudio, string.Empty);

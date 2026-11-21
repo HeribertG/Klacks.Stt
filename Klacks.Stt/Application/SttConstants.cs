@@ -10,8 +10,8 @@ public static class SttConstants
 {
     public const string ModelId = "parakeet-tdt-0.6b-v3-int8";
     public const string ModelArchiveUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
-    public const string ModelArchiveSha256 = "5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf";
-    public const long ModelArchiveBytes = 487_170_055;
+    public const string ModelArchiveSha256 = "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9";
+    public const long ModelArchiveBytes = 487_211_443;
     public const string ModelArchiveRootFolder = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
     public const string EncoderFile = "encoder.int8.onnx";
     public const string DecoderFile = "decoder.int8.onnx";

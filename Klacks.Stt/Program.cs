@@ -1,8 +1,8 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// Entry point of the local Parakeet STT service: wires configuration, the model store, the sherpa-onnx engine and the
-/// HTTP endpoints. Runs as a console app, in a container or as a Windows service.
+/// Entry point of the local speech service (Parakeet speech to text, Supertonic text to speech): wires configuration,
+/// the model stores, the sherpa-onnx engines and the HTTP endpoints. Runs as a console app, in a container or as a Windows service.
 /// </summary>
 
 using Klacks.Stt.Application;
@@ -30,9 +30,22 @@ builder.Services.AddHttpClient(
     SttConstants.HttpClientName,
     client => client.Timeout = TimeSpan.FromMinutes(SttConstants.ModelDownloadTimeoutMinutes));
 builder.Services.AddSingleton<IModelStore, ModelStore>();
+builder.Services.AddSingleton<ISpeechModelStore>(services => new ModelStore(
+    services.GetRequiredService<IHttpClientFactory>(),
+    services.GetRequiredService<IOptions<SttOptions>>(),
+    services.GetRequiredService<ILogger<ModelStore>>(),
+    ModelDefinitions.Supertonic));
+builder.Services.AddSingleton(services => new ModelCatalogue(
+[
+    new ModelCatalogueEntry(SttConstants.ModelId, services.GetRequiredService<IModelStore>()),
+    new ModelCatalogueEntry(TtsConstants.ModelId, services.GetRequiredService<ISpeechModelStore>()),
+]));
 builder.Services.AddSingleton<IRecognizerEngine, SherpaParakeetEngine>();
+builder.Services.AddSingleton<ISpeechEngine, SherpaSupertonicEngine>();
 builder.Services.AddSingleton<TranscriptionService>();
+builder.Services.AddSingleton<SpeechService>();
 builder.Services.AddSingleton(new TranscriptionGate(SttConstants.MaxConcurrentTranscriptions, SttConstants.MaxQueuedTranscriptions));
+builder.Services.AddSingleton(new SpeechGate(TtsConstants.MaxConcurrentSpeeches, TtsConstants.MaxQueuedSpeeches));
 
 var app = builder.Build();
 if (!app.Services.GetRequiredService<IOptions<SttOptions>>().Value.HasApiKey)

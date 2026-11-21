@@ -1,15 +1,16 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// Downloads the pinned Parakeet model archive, verifies its SHA-256, extracts it atomically into the model directory
-/// and reports whether all model files are present. One installation runs at a time.
+/// Downloads a pinned model archive (Parakeet or Supertonic), verifies its SHA-256, extracts it atomically into the model
+/// directory and reports whether all model files are present. One installation runs at a time per model.
 /// </summary>
 /// <param name="httpClientFactory">Provides the HTTP client used for the archive download</param>
 /// <param name="options">Supplies the model directory</param>
 /// <param name="logger">Logs download, verification and extraction</param>
-/// <param name="archiveUrl">Archive location; defaults to the pinned constant, overridable for tests</param>
-/// <param name="archiveSha256">Expected archive hash; defaults to the pinned constant, overridable for tests</param>
-/// <param name="maxArchiveBytes">Maximum accepted archive size; defaults to the pinned size, overridable for tests</param>
+/// <param name="archiveUrl">Parakeet archive location; defaults to the pinned constant, overridable for tests</param>
+/// <param name="archiveSha256">Expected Parakeet archive hash; defaults to the pinned constant, overridable for tests</param>
+/// <param name="maxArchiveBytes">Maximum accepted Parakeet archive size; defaults to the pinned size, overridable for tests</param>
+/// <param name="definition">Model to manage; the other constructors manage Parakeet</param>
 namespace Klacks.Stt.Infrastructure;
 
 using System.Formats.Tar;
@@ -20,34 +21,18 @@ using Klacks.Stt.Application;
 using Klacks.Stt.Domain;
 using Microsoft.Extensions.Options;
 
-public class ModelStore : IModelStore
+public class ModelStore : IModelStore, ISpeechModelStore
 {
     private const int CopyBufferSize = 81920;
-
-    private static readonly string[] RequiredFiles =
-    [
-        SttConstants.EncoderFile,
-        SttConstants.DecoderFile,
-        SttConstants.JoinerFile,
-        SttConstants.TokensFile,
-    ];
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly SttOptions _options;
     private readonly ILogger<ModelStore> _logger;
-    private readonly string _archiveUrl;
-    private readonly string _archiveSha256;
-    private readonly long _maxArchiveBytes;
+    private readonly ModelDefinition _definition;
     private readonly SemaphoreSlim _installLock = new(1, 1);
 
     public ModelStore(IHttpClientFactory httpClientFactory, IOptions<SttOptions> options, ILogger<ModelStore> logger)
-        : this(
-            httpClientFactory,
-            options,
-            logger,
-            SttConstants.ModelArchiveUrl,
-            SttConstants.ModelArchiveSha256,
-            SttConstants.ModelArchiveBytes)
+        : this(httpClientFactory, options, logger, ModelDefinitions.Parakeet)
     {
     }
 
@@ -58,18 +43,29 @@ public class ModelStore : IModelStore
         string archiveUrl,
         string archiveSha256,
         long maxArchiveBytes)
+        : this(
+            httpClientFactory,
+            options,
+            logger,
+            ModelDefinitions.Parakeet with { ArchiveUrl = archiveUrl, ArchiveSha256 = archiveSha256, ArchiveBytes = maxArchiveBytes })
+    {
+    }
+
+    internal ModelStore(
+        IHttpClientFactory httpClientFactory,
+        IOptions<SttOptions> options,
+        ILogger<ModelStore> logger,
+        ModelDefinition definition)
     {
         _httpClientFactory = httpClientFactory;
         _options = options.Value;
         _logger = logger;
-        _archiveUrl = archiveUrl;
-        _archiveSha256 = archiveSha256;
-        _maxArchiveBytes = maxArchiveBytes;
+        _definition = definition;
     }
 
-    public string ModelPath => Path.Combine(_options.ModelDirectory, SttConstants.ModelArchiveRootFolder);
+    public string ModelPath => Path.Combine(_options.ModelDirectory, _definition.RootFolder);
 
-    public bool IsInstalled => RequiredFiles.All(file => File.Exists(Path.Combine(ModelPath, file)));
+    public bool IsInstalled => _definition.RequiredFiles.All(file => File.Exists(Path.Combine(ModelPath, file)));
 
     public async Task InstallAsync(CancellationToken cancellationToken = default)
     {
@@ -101,7 +97,7 @@ public class ModelStore : IModelStore
 
     private async Task DownloadVerifyAndExtractAsync(CancellationToken cancellationToken)
     {
-        var workRoot = Path.Combine(_options.ModelDirectory, SttConstants.DownloadFolder);
+        var workRoot = Path.Combine(_options.ModelDirectory, _definition.WorkFolder);
         DeleteDirectoryQuietly(workRoot);
         var token = Guid.NewGuid().ToString(SttConstants.WorkFolderGuidFormat);
         var archivePath = Path.Combine(workRoot, token + SttConstants.ArchiveExtension);
@@ -124,9 +120,9 @@ public class ModelStore : IModelStore
 
     private async Task DownloadAsync(string archivePath, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Downloading model archive from {Url}", _archiveUrl);
+        _logger.LogInformation("Downloading model archive from {Url}", _definition.ArchiveUrl);
         using var client = _httpClientFactory.CreateClient(SttConstants.HttpClientName);
-        using var response = await client.GetAsync(_archiveUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var response = await client.GetAsync(_definition.ArchiveUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -139,7 +135,7 @@ public class ModelStore : IModelStore
             while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
             {
                 total += read;
-                if (total > _maxArchiveBytes)
+                if (total > _definition.ArchiveBytes)
                 {
                     throw new InvalidDataException("Model archive exceeds the expected size");
                 }
@@ -150,7 +146,7 @@ public class ModelStore : IModelStore
         }
 
         var actual = Convert.ToHexString(hash.GetHashAndReset());
-        if (!string.Equals(actual, _archiveSha256, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(actual, _definition.ArchiveSha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Model archive checksum mismatch");
         }
@@ -165,7 +161,7 @@ public class ModelStore : IModelStore
 
     private void MoveIntoPlace(string extractPath)
     {
-        var extractedModel = Path.Combine(extractPath, SttConstants.ModelArchiveRootFolder);
+        var extractedModel = Path.Combine(extractPath, _definition.RootFolder);
         if (!Directory.Exists(extractedModel))
         {
             throw new InvalidDataException("Model archive does not contain the expected model folder");

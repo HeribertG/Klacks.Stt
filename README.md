@@ -1,20 +1,27 @@
 # Klacks.Stt
 
-Local speech-to-text service for Klacks. It wraps NVIDIA Parakeet TDT 0.6B v3 (int8) through
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and exposes a Speaches/OpenAI-compatible HTTP API, so
-Klacks.Api can use it as a self-hosted STT provider without code changes. CPU only.
+Local speech service for Klacks: speech-to-text and text-to-speech, both through
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), with a Speaches/OpenAI-compatible HTTP API, so Klacks.Api can use
+it as a self-hosted provider. CPU only.
 
-Languages (25): bg cs da de el en es et fi fr hr hu it lt lv mt nl pl pt ro ru sk sl sv uk. Requests for other
-languages are rejected with `unsupported_language`; requests without a language use the model's auto detection.
+- **Speech to text:** NVIDIA Parakeet TDT 0.6B v3 (int8, model id `parakeet-tdt-0.6b-v3-int8`).
+  Languages (25): bg cs da de el en es et fi fr hr hu it lt lv mt nl pl pt ro ru sk sl sv uk. Requests for other
+  languages are rejected with `unsupported_language`; requests without a language use the model's auto detection.
+- **Text to speech:** Supertonic 3 (int8, model id `supertonic-3-int8`, BigScience OpenRAIL-M, ten voices, mono 16-bit
+  PCM WAV at the model's 44.1 kHz). Languages (24, probed against the model): bg cs da de el en es et fi fr hr hu it lt
+  lv nl pl pt ro ru sk sl sv uk; Maltese (`mt`) is rejected by the model. The language is mandatory.
+
+The two models are installed independently; each is loaded on first use and unloaded after `Stt:IdleUnloadSeconds`.
 
 ## Endpoints
 
 | Method and path | Description |
 |---|---|
 | `GET /health` | 200 `{}`; needs no model |
-| `GET /v1/models` | `{ "data": [ { "id": "parakeet-tdt-0.6b-v3-int8" } ] }` when installed, otherwise an empty list |
-| `POST /v1/models/{id}` | Downloads the pinned model archive, verifies its SHA-256 and extracts it. 201 when installed now, 200 when already present, 404 `unknown_model`, 502 `download_failed` |
+| `GET /v1/models` | `{ "data": [ { "id": "..." } ] }` with every installed model (`parakeet-tdt-0.6b-v3-int8`, `supertonic-3-int8`); an empty list when none is installed |
+| `POST /v1/models/{id}` | Downloads the pinned archive of the model, verifies its SHA-256 and extracts it. 201 when installed now, 200 when already present, 404 `unknown_model`, 502 `download_failed` |
 | `POST /v1/audio/transcriptions` | Multipart `file` (WAV: PCM 16-bit or float 32-bit, 8 to 48 kHz, 1 to 8 channels, at most 600 s), optional `language`; `model` and `prompt` are ignored. 200 `{ "text": "..." }`, 400 `unsupported_language` / `invalid_audio`, 413 `payload_too_large` / `audio_too_long`, 429 `busy` (with `Retry-After`), 503 `model_not_installed` |
+| `POST /v1/audio/speech` | JSON `{ "input": "...", "voice": "supertonic:F1", "language": "de", "speed": 1.0 }`; `voice` is `supertonic:F1` to `F5` (female) or `supertonic:M1` to `M5` (male), `speed` is optional (0.5 to 2.0, default 1.0). Long text is split at sentence ends into chunks of at most 400 characters and returned as one WAV with 150 ms of silence between chunks. 200 `audio/wav`, 400 `invalid_request` / `unknown_voice` / `unsupported_language`, 413 `text_too_long` (more than 4 000 characters) / `payload_too_large`, 429 `busy` (with `Retry-After`), 500 `synthesis_failed`, 503 `model_not_installed` |
 
 Errors have the shape `{ "error": { "code": "...", "message": "..." } }`. Audio longer than 25 s is split at the
 quietest 100 ms window between 20 and 25 s and the segments are joined with a space.
@@ -31,7 +38,8 @@ quietest 100 ms window between 20 and 25 s and the segments are joined with a sp
   name your callers use (for example `host.docker.internal`) through the `AllowedHosts` environment variable.
 - **Limits.** Request bodies: 25 MB. Audio: 8 to 48 kHz, 1 to 8 channels, 16-bit PCM or 32-bit float, at most 600 s
   (checked against the bytes actually uploaded, before any buffer is allocated). At most 2 transcriptions run at once and
-  4 more wait; beyond that the answer is 429 `busy` with `Retry-After: 5`. Kestrel allows 32 concurrent connections,
+  4 more wait; beyond that the answer is 429 `busy` with `Retry-After: 5`. Speech synthesis has its own gate (2 running,
+  4 waiting) so long texts never block recognition; its request bodies are limited to 256 KB. Kestrel allows 32 concurrent connections,
   15 s for request headers and a request body rate of at least 1 KB/s after a 5 s grace period.
 
 ## Configuration
@@ -47,13 +55,17 @@ Standard ASP.NET Core configuration (`appsettings.json` or environment variables
 | `AllowedHosts` | `AllowedHosts` | `localhost;127.0.0.1;klacks-stt` | Accepted `Host` headers, separated by `;` |
 | - | `ASPNETCORE_URLS` / `ASPNETCORE_HTTP_PORTS` | image: `8000` | Listen address |
 
-The model is loaded on the first request and needs about 1.1 GB of RAM for 25 s of audio; give the process 2 GB.
+Parakeet is loaded on the first request and needs about 1.1 GB of RAM for 25 s of audio. Supertonic needs about
+0.4 GB (measured peak working set of the whole test process, 2 threads, 208 characters of German, 14 s of audio; the
+real-time factor was about 0.45 on Windows ARM64). Both models loaded at the same time: size the process for the sum.
 
 ## Model download
 
-The model is not part of this repository or the image. `POST /v1/models/parakeet-tdt-0.6b-v3-int8` downloads the
-pinned archive from the sherpa-onnx releases (about 465 MB) into `Stt:ModelDirectory`. The archive is checked against
-a pinned SHA-256 before extraction.
+The models are not part of this repository or the image. `POST /v1/models/parakeet-tdt-0.6b-v3-int8` downloads the
+pinned archive from the sherpa-onnx releases (about 465 MB) into `Stt:ModelDirectory`;
+`POST /v1/models/supertonic-3-int8` does the same for the voice model (about 123 MB). Each archive is checked against
+a pinned SHA-256 before extraction. The Supertonic model is under the BigScience OpenRAIL-M licence with use-based
+restrictions: the caller must obtain the user's consent to that licence before it requests the download (Klacks does).
 
 ## Run
 
@@ -61,6 +73,8 @@ a pinned SHA-256 before extraction.
 docker run --rm -p 8099:8000 -e Stt__ApiKey=change-me -v klacks-stt-models:/models ghcr.io/heribertg/klacks-stt:<version>
 curl -X POST -H "Authorization: Bearer change-me" localhost:8099/v1/models/parakeet-tdt-0.6b-v3-int8
 curl -H "Authorization: Bearer change-me" -F file=@sample.wav -F language=de localhost:8099/v1/audio/transcriptions
+curl -X POST -H "Authorization: Bearer change-me" localhost:8099/v1/models/supertonic-3-int8
+curl -H "Authorization: Bearer change-me" -H "Content-Type: application/json" -d '{"input":"Guten Morgen.","voice":"supertonic:F1","language":"de"}' -o speech.wav localhost:8099/v1/audio/speech
 ```
 
 Image tags: a stable release `vX.Y.Z` publishes `X.Y.Z` and `latest` (a prerelease only its own version); pushes to
@@ -72,13 +86,16 @@ A bind-mounted `/models` directory must be writable by the container user (`app`
 `chown 1654 /srv/klacks-stt-models`; named volumes are initialised with the right owner.
 
 From source: `dotnet run --project Klacks.Stt` with `Stt__ModelDirectory` set. Tests: `dotnet test Klacks.Stt.Tests`.
-The test that runs the real model is explicit: set `KLACKS_STT_MODEL_DIR` to a folder containing the extracted
-model folder and run `dotnet test --filter Category=Model`.
+The tests that run the real models are explicit: set `KLACKS_STT_MODEL_DIR` (Parakeet) and
+`KLACKS_STT_TTS_MODEL_DIR` (Supertonic) to folders containing the extracted model folder and run
+`dotnet test --filter Category=Model`; the Supertonic test is skipped when its folder is absent.
 
 On Windows the same binary runs as the service `KlacksStt` (`UseWindowsService`).
 
 ## Licence
 
-Klacks.Stt is AGPL-3.0-only (see `LICENSE`). The speech model is CC-BY-4.0 by NVIDIA, converted by k2-fsa; see
-`NOTICE` for attributions of the model and `THIRD-PARTY-LICENSES` for the full licence texts of the bundled components
-(sherpa-onnx, ONNX Runtime, SharpZipLib). Both files ship in the Docker image under `/app` and in published output.
+Klacks.Stt is AGPL-3.0-only (see `LICENSE`). The speech-to-text model is CC-BY-4.0 by NVIDIA and the voice model
+(Supertonic 3) is BigScience OpenRAIL-M by Supertone Inc., both converted by k2-fsa and downloaded at install time; see
+`NOTICE` for their attributions and `THIRD-PARTY-LICENSES` for the full licence texts of the bundled components
+(sherpa-onnx, ONNX Runtime, SharpZipLib, and GPL-3.0 for espeak-ng, which is statically contained in the sherpa-onnx
+native library). Both files ship in the Docker image under `/app` and in published output.

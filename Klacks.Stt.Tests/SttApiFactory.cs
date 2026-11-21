@@ -16,13 +16,21 @@ public class SttApiFactory : WebApplicationFactory<Program>
 
     public IRecognizerEngine Engine { get; } = Substitute.For<IRecognizerEngine>();
 
+    public ISpeechModelStore SpeechModelStore { get; } = Substitute.For<ISpeechModelStore>();
+
+    public ISpeechEngine SpeechEngine { get; } = Substitute.For<ISpeechEngine>();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IModelStore>();
             services.RemoveAll<IRecognizerEngine>();
+            services.RemoveAll<ISpeechModelStore>();
+            services.RemoveAll<ISpeechEngine>();
             services.AddSingleton(ModelStore);
             services.AddSingleton(Engine);
+            services.AddSingleton(SpeechModelStore);
+            services.AddSingleton(SpeechEngine);
         });
 
     protected override IHost CreateHost(IHostBuilder builder)

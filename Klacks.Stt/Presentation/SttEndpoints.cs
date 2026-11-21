@@ -1,8 +1,8 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// Maps the Speaches/OpenAI-compatible HTTP surface of the STT service: health, model listing and installation, and
-/// audio transcription. Errors are returned as { "error": { "code", "message" } }.
+/// Maps the Speaches/OpenAI-compatible HTTP surface of the service: health, model listing and installation, audio
+/// transcription and speech synthesis. Errors are returned as { "error": { "code", "message" } }.
 /// </summary>
 namespace Klacks.Stt.Presentation;
 
@@ -22,20 +22,22 @@ public static class SttEndpoints
         app.MapPost(SttConstants.TranscriptionsRoute, TranscribeAsync)
             .DisableAntiforgery()
             .WithMetadata(new RequestSizeLimitAttribute(SttConstants.MaxRequestBodyBytes));
+        app.MapSpeechEndpoints();
     }
 
-    private static IResult ListModels(IModelStore modelStore)
+    private static IResult ListModels(ModelCatalogue catalogue)
     {
-        IReadOnlyList<ModelInfo> models = modelStore.IsInstalled ? [new ModelInfo(SttConstants.ModelId)] : [];
+        IReadOnlyList<ModelInfo> models = catalogue.InstalledIds().Select(id => new ModelInfo(id)).ToList();
         return Results.Ok(new ModelListResponse(models));
     }
 
     private static async Task<IResult> InstallModelAsync(
         string id,
-        IModelStore modelStore,
+        ModelCatalogue catalogue,
         CancellationToken cancellationToken)
     {
-        if (!string.Equals(Uri.UnescapeDataString(id), SttConstants.ModelId, StringComparison.Ordinal))
+        var modelStore = catalogue.Find(Uri.UnescapeDataString(id));
+        if (modelStore is null)
         {
             return Error(StatusCodes.Status404NotFound, SttConstants.ErrorUnknownModel, $"Unknown model '{id}'.");
         }

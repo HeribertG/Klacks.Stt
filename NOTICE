@@ -7,7 +7,17 @@ Modified: converted to ONNX and quantized to int8 by the k2-fsa/sherpa-onnx proj
 The model is provided "as is" without warranties of any kind; see Section 5 (Disclaimer of Warranties and Limitation
 of Liability) of the licence: https://creativecommons.org/licenses/by/4.0/legalcode#s5
 
+Voice model (downloaded at install time, not part of this repository):
+Supertonic 3 — Copyright (c) Supertone Inc. — BigScience OpenRAIL-M
+https://huggingface.co/Supertone/supertonic-3 — https://www.licenses.ai/ai-pubs-open-rails-vz1
+Modified: converted to ONNX and quantized to int8 by the k2-fsa/sherpa-onnx project.
+The model is not part of Klacks.Stt and is not covered by its AGPL-3.0 licence. Its licence, including the use-based
+restrictions of Attachment A, applies to whoever downloads and uses the model; Klacks shows the full text and asks for
+consent before the download. Audio produced with it is computer-generated.
+
 sherpa-onnx — Copyright (c) Xiaomi Corporation and contributors — Apache-2.0
+espeak-ng — Copyright (c) Jonathan Duddington, Reece H. Dunn and the eSpeak NG contributors — GPL-3.0-or-later
+  (statically contained in the sherpa-onnx native library; https://github.com/espeak-ng/espeak-ng)
 onnxruntime — Copyright (c) Microsoft Corporation — MIT
 SharpZipLib — Copyright (c) ICSharpCode — MIT
 

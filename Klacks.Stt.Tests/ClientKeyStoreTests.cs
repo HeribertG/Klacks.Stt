@@ -87,6 +87,27 @@ public class ClientKeyStoreTests
     }
 
     [Test]
+    public void A_file_locked_at_the_first_read_is_read_again_once_the_lock_is_gone()
+    {
+        Write($"anna {Convert.ToHexStringLower(Hash("anna-key"))}\n");
+        var store = Store(_file);
+        using (new FileStream(_file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            store.Matches(Hash("anna-key")).ShouldBeFalse();
+        }
+
+        store.Matches(Hash("anna-key")).ShouldBeTrue();
+    }
+
+    [Test]
+    public void An_unusable_path_accepts_no_client_and_does_not_throw()
+    {
+        var store = Store("bad\0path");
+
+        Should.NotThrow(() => store.Matches(Hash("anna-key"))).ShouldBeFalse();
+    }
+
+    [Test]
     public void An_invalid_file_is_logged_once_per_change_and_never_with_its_content()
     {
         const string PlainKeyByMistake = "anna-plaintext-key-by-mistake";

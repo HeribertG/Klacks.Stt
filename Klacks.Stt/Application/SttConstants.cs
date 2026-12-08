@@ -44,6 +44,7 @@ public static class SttConstants
     public const string ProblemLogTemplate = "{Problem}";
     public const string ProblemWithErrorKindLogTemplate = "{Problem} ({ErrorKind})";
     public const string ApiKeyMissingWarning = "Stt:ApiKey is not set: every endpoint except /health accepts unauthenticated requests. Set Stt__ApiKey unless only trusted callers can reach this service.";
+    public const string ClientKeysWithoutAdminKeyWarning = "Stt:ApiKey is not set: only the client keys of Stt:ClientKeyFile are accepted, and nobody can install a model. Set Stt__ApiKey to install models.";
     public const int MinWavSampleRate = 8000;
     public const int MaxWavSampleRate = 48000;
     public const int MaxWavChannels = 8;

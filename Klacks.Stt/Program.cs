@@ -44,13 +44,17 @@ builder.Services.AddSingleton<IRecognizerEngine, SherpaParakeetEngine>();
 builder.Services.AddSingleton<ISpeechEngine, SherpaSupertonicEngine>();
 builder.Services.AddSingleton<TranscriptionService>();
 builder.Services.AddSingleton<SpeechService>();
+builder.Services.AddSingleton<ClientKeyStore>();
 builder.Services.AddSingleton(new TranscriptionGate(SttConstants.MaxConcurrentTranscriptions, SttConstants.MaxQueuedTranscriptions));
 builder.Services.AddSingleton(new SpeechGate(TtsConstants.MaxConcurrentSpeeches, TtsConstants.MaxQueuedSpeeches));
 
 var app = builder.Build();
-if (!app.Services.GetRequiredService<IOptions<SttOptions>>().Value.HasApiKey)
+var sttOptions = app.Services.GetRequiredService<IOptions<SttOptions>>().Value;
+if (!sttOptions.HasApiKey)
 {
-    app.Logger.LogWarning(SttConstants.ApiKeyMissingWarning);
+    app.Logger.LogWarning(app.Services.GetRequiredService<ClientKeyStore>().IsConfigured
+        ? SttConstants.ClientKeysWithoutAdminKeyWarning
+        : SttConstants.ApiKeyMissingWarning);
 }
 
 app.UseMiddleware<RequestGuardMiddleware>();

@@ -2,24 +2,27 @@
 
 /// <summary>
 /// First line of defence for every request: rejects requests that carry an Origin header (browsers always send it, the
-/// server-to-server clients of Klacks never do, so this blocks CSRF and DNS rebinding) and, when an API key is
-/// configured, requires "Authorization: Bearer key" on every endpoint except GET /health. Runs before any endpoint
-/// reads the request body.
+/// server-to-server clients of Klacks never do, so this blocks CSRF and DNS rebinding) and, when an admin key or a client key
+/// file is configured, requires "Authorization: Bearer key" on every endpoint except GET /health. The admin key (Stt:ApiKey)
+/// opens every route; a client key (its SHA-256 listed in Stt:ClientKeyFile) opens only GET /v1/models,
+/// POST /v1/audio/transcriptions and POST /v1/audio/speech. Runs before any endpoint reads the request body.
 /// </summary>
 /// <param name="next">Next middleware in the pipeline</param>
-/// <param name="options">Supplies the optional shared API key</param>
+/// <param name="options">Supplies the optional admin key</param>
+/// <param name="clientKeys">The hashes of the client keys, read from the client key file</param>
 namespace Klacks.Stt.Presentation;
 
 using System.Security.Cryptography;
 using System.Text;
 using Klacks.Stt.Application;
+using Klacks.Stt.Infrastructure;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using static Klacks.Stt.Presentation.ErrorResults;
 
-public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOptions> options)
+public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOptions> options, ClientKeyStore clientKeys)
 {
-    private readonly byte[]? _expectedKeyHash = options.Value.HasApiKey ? Hash(options.Value.ApiKey) : null;
+    private readonly byte[]? _adminKeyHash = options.Value.HasApiKey ? Hash(options.Value.ApiKey) : null;
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -30,30 +33,51 @@ public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOpt
             return;
         }
 
-        if (_expectedKeyHash is not null && !IsHealthCheck(context.Request) && !HasValidKey(context.Request, _expectedKeyHash))
+        if (IsHealthCheck(context.Request) || IsAllowed(context.Request))
         {
-            context.Response.Headers.WWWAuthenticate = SttConstants.BearerScheme;
-            await Error(StatusCodes.Status401Unauthorized, SttConstants.ErrorUnauthorized, "A valid bearer token is required.")
-                .ExecuteAsync(context);
+            await next(context);
             return;
         }
 
-        await next(context);
+        context.Response.Headers.WWWAuthenticate = SttConstants.BearerScheme;
+        await Error(StatusCodes.Status401Unauthorized, SttConstants.ErrorUnauthorized, "A valid bearer token is required.")
+            .ExecuteAsync(context);
     }
 
-    private static bool IsHealthCheck(HttpRequest request) =>
-        HttpMethods.IsGet(request.Method) && request.Path.Equals(SttConstants.HealthRoute, StringComparison.OrdinalIgnoreCase);
-
-    private static bool HasValidKey(HttpRequest request, byte[] expectedHash)
+    private bool IsAllowed(HttpRequest request)
     {
-        var header = request.Headers.Authorization.ToString();
-        var prefix = SttConstants.BearerScheme + SttConstants.BearerSchemeSeparator;
-        if (!header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        if (_adminKeyHash is null && !clientKeys.IsConfigured)
+        {
+            return true;
+        }
+
+        var presented = PresentedKeyHash(request);
+        if (presented is null)
         {
             return false;
         }
 
-        return CryptographicOperations.FixedTimeEquals(Hash(header[prefix.Length..]), expectedHash);
+        if (_adminKeyHash is not null && CryptographicOperations.FixedTimeEquals(presented, _adminKeyHash))
+        {
+            return true;
+        }
+
+        return IsClientRoute(request) && clientKeys.Matches(presented);
+    }
+
+    private static bool IsClientRoute(HttpRequest request) =>
+        (HttpMethods.IsGet(request.Method) && request.Path.Equals(SttConstants.ModelsRoute, StringComparison.OrdinalIgnoreCase))
+        || (HttpMethods.IsPost(request.Method) && request.Path.Equals(SttConstants.TranscriptionsRoute, StringComparison.OrdinalIgnoreCase))
+        || (HttpMethods.IsPost(request.Method) && request.Path.Equals(TtsConstants.SpeechRoute, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsHealthCheck(HttpRequest request) =>
+        HttpMethods.IsGet(request.Method) && request.Path.Equals(SttConstants.HealthRoute, StringComparison.OrdinalIgnoreCase);
+
+    private static byte[]? PresentedKeyHash(HttpRequest request)
+    {
+        var header = request.Headers.Authorization.ToString();
+        var prefix = SttConstants.BearerScheme + SttConstants.BearerSchemeSeparator;
+        return header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? Hash(header[prefix.Length..]) : null;
     }
 
     private static byte[] Hash(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));

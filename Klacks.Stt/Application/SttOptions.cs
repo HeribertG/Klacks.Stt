@@ -6,7 +6,7 @@
 /// <param name="ModelDirectory">Directory holding the extracted model folder</param>
 /// <param name="NumThreads">ONNX intra-op threads; match the container CPU quota</param>
 /// <param name="IdleUnloadSeconds">Unload the recognizer after this many seconds without a request</param>
-/// <param name="ApiKey">Optional shared secret; when set, every endpoint except GET /health requires "Authorization: Bearer key"</param>
+/// <param name="ApiKey">Optional admin key; when set, every endpoint except GET /health requires "Authorization: Bearer key", and this key opens every route</param>
 /// <param name="ClientKeyFile">Optional path of the client key file ("name sha256-hex" per line); empty: no client keys</param>
 namespace Klacks.Stt.Application;
 

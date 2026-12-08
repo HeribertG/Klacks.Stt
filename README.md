@@ -82,11 +82,14 @@ own key, so one key can be revoked without touching the others.
   Use random keys of at least 128 bits (the hash is not salted) and keep the file readable only by the service.
 - A client key may call only `GET /v1/models`, `POST /v1/audio/transcriptions` and `POST /v1/audio/speech`; every other
   route answers 401. `GET /health` stays open.
-- The file is read again when its modification time or size changes, so a client is added or revoked without a restart.
-  Replace the file by writing a new one and renaming it over the old one. In Docker, bind-mount the **folder** that holds
-  the file, not the file itself: a file bind mount keeps the old inode and never sees the renamed file.
-- A missing, unreadable or invalid file accepts no client key (fail closed). The log names the problem and at most the
-  line number, never the content. An unreadable file is tried again on the next request.
+- The file is read at start and its content is checked again about once per second; the keys change only when the
+  content differs (modification time and size are not used). A client is added, swapped or revoked without a restart,
+  and a revocation takes effect within about one second. Replace the file by writing a new one and renaming it over the
+  old one. In Docker, bind-mount the **folder** that holds the file read-only, not the file itself: a file bind mount
+  keeps the old inode and never sees the renamed file.
+- A missing, unreadable or invalid file accepts no client key (fail closed), and so does a hash listed twice. The log
+  names the problem and at most the line number, never the content, once per change and already at start. An unreadable
+  file is tried again about once per second.
 - Slots: `Stt__NumThreads` is the ONNX threads per running task; `Stt__MaxConcurrentTranscriptions` and
   `Stt__MaxConcurrentSpeeches` are the tasks that run at once. Size them so that slots x threads stays within the cores
   of the container (for example 8 cores, 2 threads: up to 4 slots in total). All clients share the same slots.

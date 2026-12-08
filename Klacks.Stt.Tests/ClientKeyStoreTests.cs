@@ -7,20 +7,25 @@ using Klacks.Stt.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Klacks.Stt.Tests;
 
 [TestFixture]
 public class ClientKeyStoreTests
 {
+    private static readonly DateTime FixedWriteTime = new(2026, 12, 8, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan ReloadInterval = TimeSpan.FromSeconds(SttConstants.ClientKeyFileReloadIntervalSeconds);
     private string _folder = null!;
     private string _file = null!;
+    private FakeTimeProvider _time = null!;
 
     [SetUp]
     public void SetUp()
     {
         _folder = Directory.CreateTempSubdirectory("stt-keys-").FullName;
         _file = Path.Combine(_folder, "client-keys");
+        _time = new FakeTimeProvider();
     }
 
     [TearDown]
@@ -28,15 +33,17 @@ public class ClientKeyStoreTests
 
     private static byte[] Hash(string key) => SHA256.HashData(Encoding.UTF8.GetBytes(key));
 
-    private ClientKeyStore Store(string? path) =>
-        new(Options.Create(new SttOptions { ClientKeyFile = path ?? string.Empty }), NullLogger<ClientKeyStore>.Instance);
+    private static string Line(string name, string key) => $"{name} {Convert.ToHexStringLower(Hash(key))}\n";
+
+    private ClientKeyStore Store(string? path, ILogger<ClientKeyStore>? logger = null) =>
+        new(Options.Create(new SttOptions { ClientKeyFile = path ?? string.Empty }), logger ?? NullLogger<ClientKeyStore>.Instance, _time);
 
     private void Write(string text)
     {
         var temporary = _file + ".new";
         File.WriteAllText(temporary, text);
+        File.SetLastWriteTimeUtc(temporary, FixedWriteTime);
         File.Move(temporary, _file, overwrite: true);
-        File.SetLastWriteTimeUtc(_file, DateTime.UtcNow.AddSeconds(Random.Shared.Next(1, 1000)));
     }
 
     [Test]
@@ -49,26 +56,57 @@ public class ClientKeyStoreTests
     }
 
     [Test]
-    public void A_listed_key_matches_and_a_revoked_key_stops_matching_without_a_new_store()
+    public void A_listed_key_matches_and_a_revocation_is_effective_after_the_interval()
     {
-        Write($"anna {Convert.ToHexStringLower(Hash("anna-key"))}\n");
+        Write(Line("anna", "anna-key"));
         var store = Store(_file);
         store.Matches(Hash("anna-key")).ShouldBeTrue();
         store.Matches(Hash("other")).ShouldBeFalse();
 
         Write("# anna removed\n");
+        _time.Advance(ReloadInterval);
 
         store.Matches(Hash("anna-key")).ShouldBeFalse();
     }
 
     [Test]
+    public void The_file_is_read_at_most_once_per_interval()
+    {
+        Write(Line("anna", "anna-key"));
+        var store = Store(_file);
+
+        Write("# anna removed\n");
+        _time.Advance(ReloadInterval - TimeSpan.FromTicks(1));
+
+        store.Matches(Hash("anna-key")).ShouldBeTrue();
+    }
+
+    [Test]
+    public void A_key_swap_of_the_same_length_with_the_same_write_time_is_picked_up_within_the_interval()
+    {
+        Write(Line("anna", "old-key-1"));
+        var store = Store(_file);
+        store.Matches(Hash("old-key-1")).ShouldBeTrue();
+        var lengthBefore = new FileInfo(_file).Length;
+
+        Write(Line("anna", "new-key-1"));
+        new FileInfo(_file).Length.ShouldBe(lengthBefore);
+        File.GetLastWriteTimeUtc(_file).ShouldBe(FixedWriteTime);
+        _time.Advance(ReloadInterval);
+
+        store.Matches(Hash("new-key-1")).ShouldBeTrue();
+        store.Matches(Hash("old-key-1")).ShouldBeFalse();
+    }
+
+    [Test]
     public void A_key_added_later_matches_without_a_new_store()
     {
-        Write($"anna {Convert.ToHexStringLower(Hash("anna-key"))}\n");
+        Write(Line("anna", "anna-key"));
         var store = Store(_file);
         store.Matches(Hash("bob-key")).ShouldBeFalse();
 
-        Write($"anna {Convert.ToHexStringLower(Hash("anna-key"))}\nbob {Convert.ToHexStringLower(Hash("bob-key"))}\n");
+        Write(Line("anna", "anna-key") + Line("bob", "bob-key"));
+        _time.Advance(ReloadInterval);
 
         store.Matches(Hash("bob-key")).ShouldBeTrue();
         store.Matches(Hash("anna-key")).ShouldBeTrue();
@@ -82,19 +120,23 @@ public class ClientKeyStoreTests
         store.Matches(Hash("anna-key")).ShouldBeFalse();
 
         Write("anna not-a-hash\n");
+        _time.Advance(ReloadInterval);
 
         store.Matches(Hash("anna-key")).ShouldBeFalse();
     }
 
     [Test]
-    public void A_file_locked_at_the_first_read_is_read_again_once_the_lock_is_gone()
+    public void A_file_locked_at_the_first_read_is_read_again_after_the_interval()
     {
-        Write($"anna {Convert.ToHexStringLower(Hash("anna-key"))}\n");
-        var store = Store(_file);
+        Write(Line("anna", "anna-key"));
+        ClientKeyStore store;
         using (new FileStream(_file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
+            store = Store(_file);
             store.Matches(Hash("anna-key")).ShouldBeFalse();
         }
+
+        _time.Advance(ReloadInterval);
 
         store.Matches(Hash("anna-key")).ShouldBeTrue();
     }
@@ -108,16 +150,27 @@ public class ClientKeyStoreTests
     }
 
     [Test]
+    public void A_configured_file_is_read_when_the_store_is_created()
+    {
+        var provider = new CapturingLoggerProvider();
+        using var factory = LoggerFactory.Create(logging => logging.AddProvider(provider));
+
+        _ = Store(_file, factory.CreateLogger<ClientKeyStore>());
+
+        provider.Messages.ShouldContain(message => message.Level == LogLevel.Error && message.Text == SttConstants.ClientKeyFileProblem);
+    }
+
+    [Test]
     public void An_invalid_file_is_logged_once_per_change_and_never_with_its_content()
     {
         const string PlainKeyByMistake = "anna-plaintext-key-by-mistake";
         var provider = new CapturingLoggerProvider();
         using var factory = LoggerFactory.Create(logging => logging.AddProvider(provider));
-        var store = new ClientKeyStore(
-            Options.Create(new SttOptions { ClientKeyFile = _file }), factory.CreateLogger<ClientKeyStore>());
         Write($"anna {PlainKeyByMistake}\n");
+        var store = Store(_file, factory.CreateLogger<ClientKeyStore>());
 
         store.Matches(Hash(PlainKeyByMistake)).ShouldBeFalse();
+        _time.Advance(ReloadInterval);
         store.Matches(Hash(PlainKeyByMistake)).ShouldBeFalse();
 
         var errors = provider.Messages.Where(message => message.Level == LogLevel.Error).ToList();

@@ -51,12 +51,10 @@ builder.Services.AddSingleton(services => new SpeechGate(
     services.GetRequiredService<IOptions<SttOptions>>().Value.MaxConcurrentSpeeches, TtsConstants.MaxQueuedSpeeches));
 
 var app = builder.Build();
-var sttOptions = app.Services.GetRequiredService<IOptions<SttOptions>>().Value;
-if (!sttOptions.HasApiKey)
+var clientKeys = app.Services.GetRequiredService<IClientKeyStore>();
+if (!app.Services.GetRequiredService<IOptions<SttOptions>>().Value.HasApiKey)
 {
-    app.Logger.LogWarning(app.Services.GetRequiredService<IClientKeyStore>().IsConfigured
-        ? SttConstants.ClientKeysWithoutAdminKeyWarning
-        : SttConstants.ApiKeyMissingWarning);
+    app.Logger.LogWarning(clientKeys.IsConfigured ? SttConstants.ClientKeysWithoutAdminKeyWarning : SttConstants.ApiKeyMissingWarning);
 }
 
 app.UseMiddleware<RequestGuardMiddleware>();

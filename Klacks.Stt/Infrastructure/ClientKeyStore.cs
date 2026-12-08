@@ -1,13 +1,14 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// The client keys of a shared speech service, read from <see cref="SttOptions.ClientKeyFile"/> and read again when the file's last
-/// write time or length changes, so a client is added or revoked without a restart. Holds only SHA-256 hashes. A missing, unreadable
-/// or invalid file accepts no client (fail closed) and logs the problem once per change, never the content; a file that cannot be
-/// read is tried again on the next request.
+/// The client keys of a shared speech service, read from <see cref="SttOptions.ClientKeyFile"/> when the store is created and
+/// again at most once per <see cref="SttConstants.ClientKeyFileReloadIntervalSeconds"/>; the hashes are replaced only when the
+/// content of the file differs, so a client is added, swapped or revoked without a restart. Holds only SHA-256 hashes. A missing,
+/// unreadable or invalid file accepts no client (fail closed) and logs the problem once per change, never the content.
 /// </summary>
 /// <param name="options">Supplies the path of the client key file</param>
-/// <param name="logger">Receives the problem of an unreadable or invalid file</param>
+/// <param name="logger">Receives the problem of a missing, unreadable or invalid file</param>
+/// <param name="timeProvider">Clock that limits how often the file is read</param>
 namespace Klacks.Stt.Infrastructure;
 
 using System.Security.Cryptography;
@@ -15,14 +16,31 @@ using Klacks.Stt.Application;
 using Klacks.Stt.Domain;
 using Microsoft.Extensions.Options;
 
-public sealed class ClientKeyStore(IOptions<SttOptions> options, ILogger<ClientKeyStore> logger) : IClientKeyStore
+public sealed class ClientKeyStore : IClientKeyStore
 {
-    private readonly string _path = options.Value.ClientKeyFile;
+    private static readonly TimeSpan ReloadInterval = TimeSpan.FromSeconds(SttConstants.ClientKeyFileReloadIntervalSeconds);
+    private readonly string _path;
+    private readonly ILogger<ClientKeyStore> _logger;
+    private readonly TimeProvider _timeProvider;
     private readonly Lock _gate = new();
-    private bool _loaded;
-    private bool _readFailureLogged;
-    private (DateTime WriteTime, long Length)? _stamp;
+    private long? _lastCheck;
+    private bool _hasSnapshot;
+    private string? _lastContent;
+    private string? _lastFailure;
     private IReadOnlyList<byte[]> _hashes = [];
+
+    public ClientKeyStore(IOptions<SttOptions> options, ILogger<ClientKeyStore> logger)
+        : this(options, logger, TimeProvider.System)
+    {
+    }
+
+    internal ClientKeyStore(IOptions<SttOptions> options, ILogger<ClientKeyStore> logger, TimeProvider timeProvider)
+    {
+        _path = options.Value.ClientKeyFile;
+        _logger = logger;
+        _timeProvider = timeProvider;
+        Current();
+    }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_path);
 
@@ -46,47 +64,60 @@ public sealed class ClientKeyStore(IOptions<SttOptions> options, ILogger<ClientK
 
         lock (_gate)
         {
-            try
+            var now = _timeProvider.GetTimestamp();
+            if (_lastCheck is null || _timeProvider.GetElapsedTime(_lastCheck.Value, now) >= ReloadInterval)
             {
-                var info = new FileInfo(_path);
-                (DateTime, long)? stamp = info.Exists ? (info.LastWriteTimeUtc, info.Length) : null;
-                if (_loaded && stamp == _stamp)
-                {
-                    return _hashes;
-                }
-
-                _hashes = Load(info.Exists);
-                _stamp = stamp;
-                _loaded = true;
-                _readFailureLogged = false;
-            }
-            catch (Exception exception)
-            {
-                _hashes = [];
-                _loaded = false;
-                if (!_readFailureLogged)
-                {
-                    logger.LogError(SttConstants.ProblemWithErrorKindLogTemplate, SttConstants.ClientKeyFileProblem, exception.GetType().Name);
-                    _readFailureLogged = true;
-                }
+                _lastCheck = now;
+                Refresh();
             }
 
             return _hashes;
         }
     }
 
-    private IReadOnlyList<byte[]> Load(bool exists)
+    private void Refresh()
     {
-        if (!exists)
+        string? content = null;
+        string? failure = null;
+        try
         {
-            logger.LogError(SttConstants.ProblemLogTemplate, SttConstants.ClientKeyFileProblem);
+            content = File.Exists(_path) ? File.ReadAllText(_path) : null;
+        }
+        catch (Exception exception)
+        {
+            failure = exception.GetType().Name;
+        }
+
+        if (_hasSnapshot && string.Equals(content, _lastContent, StringComparison.Ordinal)
+            && string.Equals(failure, _lastFailure, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _hasSnapshot = true;
+        _lastContent = content;
+        _lastFailure = failure;
+        _hashes = Parse(content, failure);
+    }
+
+    private IReadOnlyList<byte[]> Parse(string? content, string? failure)
+    {
+        if (failure is not null)
+        {
+            _logger.LogError(SttConstants.ProblemWithErrorKindLogTemplate, SttConstants.ClientKeyFileProblem, failure);
             return [];
         }
 
-        var result = ClientKeyFileParser.Parse(File.ReadAllText(_path));
+        if (content is null)
+        {
+            _logger.LogError(SttConstants.ProblemLogTemplate, SttConstants.ClientKeyFileProblem);
+            return [];
+        }
+
+        var result = ClientKeyFileParser.Parse(content);
         if (!result.IsValid)
         {
-            logger.LogError(SttConstants.ProblemLogTemplate, result.Problem);
+            _logger.LogError(SttConstants.ProblemLogTemplate, result.Problem);
         }
 
         return result.Hashes;

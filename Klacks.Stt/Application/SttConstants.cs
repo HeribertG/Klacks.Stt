@@ -41,6 +41,7 @@ public static class SttConstants
     public const string BearerSchemeSeparator = " ";
     public const string ClientKeyLineProblem = "The client key file is invalid at line {0}; no client key is accepted until it is fixed.";
     public const string ClientKeyFileProblem = "The client key file cannot be read; no client key is accepted until it can.";
+    public const int ClientKeyFileReloadIntervalSeconds = 1;
     public const string ProblemLogTemplate = "{Problem}";
     public const string ProblemWithErrorKindLogTemplate = "{Problem} ({ErrorKind})";
     public const string ApiKeyMissingWarning = "Stt:ApiKey is not set: every endpoint except /health accepts unauthenticated requests. Set Stt__ApiKey unless only trusted callers can reach this service.";

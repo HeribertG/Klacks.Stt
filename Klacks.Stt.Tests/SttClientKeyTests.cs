@@ -162,6 +162,23 @@ public class SttClientKeyTests
     }
 
     [Test]
+    public void A_missing_client_key_file_is_logged_at_start_before_any_request()
+    {
+        File.Delete(Path.Combine(_folder, "client-keys"));
+        var provider = new CapturingLoggerProvider();
+        using var factory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Stt:ApiKey", AdminKey);
+            builder.UseSetting("Stt:ClientKeyFile", Path.Combine(_folder, "client-keys"));
+            builder.ConfigureLogging(logging => logging.AddProvider(provider));
+        });
+
+        using var client = factory.CreateClient();
+
+        provider.Messages.ShouldContain(m => m.Level == LogLevel.Error && m.Text == SttConstants.ClientKeyFileProblem);
+    }
+
+    [Test]
     public void Client_keys_without_an_admin_key_log_their_own_warning_and_no_key()
     {
         var provider = new CapturingLoggerProvider();

@@ -14,8 +14,8 @@ public class SttSlotOptionsTests
     {
         var options = new SttOptions();
 
-        options.MaxConcurrentTranscriptions.ShouldBe(SttConstants.MaxConcurrentTranscriptions);
-        options.MaxConcurrentSpeeches.ShouldBe(TtsConstants.MaxConcurrentSpeeches);
+        options.MaxConcurrentTranscriptions.ShouldBe(SttConstants.DefaultMaxConcurrentTranscriptions);
+        options.MaxConcurrentSpeeches.ShouldBe(TtsConstants.DefaultMaxConcurrentSpeeches);
     }
 
     [TestCase(0, 2)]

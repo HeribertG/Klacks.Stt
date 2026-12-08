@@ -37,7 +37,7 @@ public static class TtsConstants
     public const double MaxSpeed = 2.0;
     public const double DefaultSpeed = 1.0;
     public const long MaxRequestBodyBytes = 256L * 1024;
-    public const int MaxConcurrentSpeeches = 2;
+    public const int DefaultMaxConcurrentSpeeches = 2;
     public const int MaxQueuedSpeeches = 4;
     public const string ErrorInvalidRequest = "invalid_request";
     public const string ErrorUnknownVoice = "unknown_voice";

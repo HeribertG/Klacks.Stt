@@ -44,7 +44,7 @@ builder.Services.AddSingleton<IRecognizerEngine, SherpaParakeetEngine>();
 builder.Services.AddSingleton<ISpeechEngine, SherpaSupertonicEngine>();
 builder.Services.AddSingleton<TranscriptionService>();
 builder.Services.AddSingleton<SpeechService>();
-builder.Services.AddSingleton<ClientKeyStore>();
+builder.Services.AddSingleton<IClientKeyStore, ClientKeyStore>();
 builder.Services.AddSingleton(services => new TranscriptionGate(
     services.GetRequiredService<IOptions<SttOptions>>().Value.MaxConcurrentTranscriptions, SttConstants.MaxQueuedTranscriptions));
 builder.Services.AddSingleton(services => new SpeechGate(
@@ -54,7 +54,7 @@ var app = builder.Build();
 var sttOptions = app.Services.GetRequiredService<IOptions<SttOptions>>().Value;
 if (!sttOptions.HasApiKey)
 {
-    app.Logger.LogWarning(app.Services.GetRequiredService<ClientKeyStore>().IsConfigured
+    app.Logger.LogWarning(app.Services.GetRequiredService<IClientKeyStore>().IsConfigured
         ? SttConstants.ClientKeysWithoutAdminKeyWarning
         : SttConstants.ApiKeyMissingWarning);
 }

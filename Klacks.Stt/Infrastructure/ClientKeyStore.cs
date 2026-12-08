@@ -12,9 +12,10 @@ namespace Klacks.Stt.Infrastructure;
 
 using System.Security.Cryptography;
 using Klacks.Stt.Application;
+using Klacks.Stt.Domain;
 using Microsoft.Extensions.Options;
 
-public sealed class ClientKeyStore(IOptions<SttOptions> options, ILogger<ClientKeyStore> logger)
+public sealed class ClientKeyStore(IOptions<SttOptions> options, ILogger<ClientKeyStore> logger) : IClientKeyStore
 {
     private readonly string _path = options.Value.ClientKeyFile;
     private readonly Lock _gate = new();
@@ -82,7 +83,7 @@ public sealed class ClientKeyStore(IOptions<SttOptions> options, ILogger<ClientK
             return [];
         }
 
-        var result = ClientKeyFile.Parse(File.ReadAllText(_path));
+        var result = ClientKeyFileParser.Parse(File.ReadAllText(_path));
         if (!result.IsValid)
         {
             logger.LogError(SttConstants.ProblemLogTemplate, result.Problem);

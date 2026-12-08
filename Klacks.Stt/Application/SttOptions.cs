@@ -26,9 +26,9 @@ public class SttOptions
 
     public string ClientKeyFile { get; set; } = string.Empty;
 
-    public int MaxConcurrentTranscriptions { get; set; } = SttConstants.MaxConcurrentTranscriptions;
+    public int MaxConcurrentTranscriptions { get; set; } = SttConstants.DefaultMaxConcurrentTranscriptions;
 
-    public int MaxConcurrentSpeeches { get; set; } = TtsConstants.MaxConcurrentSpeeches;
+    public int MaxConcurrentSpeeches { get; set; } = TtsConstants.DefaultMaxConcurrentSpeeches;
 
     public bool HasApiKey => !string.IsNullOrWhiteSpace(ApiKey);
 

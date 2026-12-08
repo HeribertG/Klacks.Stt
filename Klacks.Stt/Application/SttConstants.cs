@@ -49,7 +49,7 @@ public static class SttConstants
     public const int MaxWavSampleRate = 48000;
     public const int MaxWavChannels = 8;
     public const int MaxAudioSeconds = 600;
-    public const int MaxConcurrentTranscriptions = 2;
+    public const int DefaultMaxConcurrentTranscriptions = 2;
     public const int MaxQueuedTranscriptions = 4;
     public const int BusyRetryAfterSeconds = 5;
     public const int KestrelMaxConcurrentConnections = 32;

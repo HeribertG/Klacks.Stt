@@ -5,20 +5,22 @@
 /// starting with '#' are skipped. Any bad line or a name given twice makes the whole file invalid (fail closed). A problem names
 /// the line number only, never the line itself.
 /// </summary>
-/// <param name="text">The whole content of the file</param>
 namespace Klacks.Stt.Application;
 
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
-public static partial class ClientKeyFile
+public static partial class ClientKeyFileParser
 {
     private const char CommentStart = '#';
     private const int FieldsPerLine = 2;
-    private const int HexCharsPerByte = 2;
-    private const int HashHexLength = SHA256.HashSizeInBytes * HexCharsPerByte;
     private const string ClientNamePattern = "^[a-z][a-z0-9]{1,31}$";
 
+    /// <summary>
+    /// Parses the whole client key file.
+    /// </summary>
+    /// <param name="text">The whole content of the file</param>
     public static ClientKeyFileResult Parse(string text)
     {
         var hashes = new List<byte[]>();
@@ -46,21 +48,9 @@ public static partial class ClientKeyFile
 
     private static bool TryHash(string hex, out byte[] hash)
     {
-        hash = [];
-        if (hex.Length != HashHexLength)
-        {
-            return false;
-        }
-
-        try
-        {
-            hash = Convert.FromHexString(hex);
-            return true;
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
+        hash = new byte[SHA256.HashSizeInBytes];
+        return Convert.FromHexString(hex, hash, out var consumed, out var written) == OperationStatus.Done
+            && consumed == hex.Length && written == SHA256.HashSizeInBytes;
     }
 
     [GeneratedRegex(ClientNamePattern, RegexOptions.CultureInvariant)]

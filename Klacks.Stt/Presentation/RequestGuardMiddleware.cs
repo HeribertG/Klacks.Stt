@@ -15,12 +15,12 @@ namespace Klacks.Stt.Presentation;
 using System.Security.Cryptography;
 using System.Text;
 using Klacks.Stt.Application;
-using Klacks.Stt.Infrastructure;
+using Klacks.Stt.Domain;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using static Klacks.Stt.Presentation.ErrorResults;
 
-public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOptions> options, ClientKeyStore clientKeys)
+public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOptions> options, IClientKeyStore clientKeys)
 {
     private readonly byte[]? _adminKeyHash = options.Value.HasApiKey ? Hash(options.Value.ApiKey) : null;
 

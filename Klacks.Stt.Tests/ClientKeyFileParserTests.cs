@@ -7,7 +7,7 @@ using Klacks.Stt.Application;
 namespace Klacks.Stt.Tests;
 
 [TestFixture]
-public class ClientKeyFileTests
+public class ClientKeyFileParserTests
 {
     private static string HashHex(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 
@@ -16,7 +16,7 @@ public class ClientKeyFileTests
     {
         var text = $"# clients\n\nanna {HashHex("a-key")}\nbob   {HashHex("b-key").ToUpperInvariant()}\n";
 
-        var result = ClientKeyFile.Parse(text);
+        var result = ClientKeyFileParser.Parse(text);
 
         result.IsValid.ShouldBeTrue();
         result.Hashes.Count.ShouldBe(2);
@@ -26,7 +26,7 @@ public class ClientKeyFileTests
     [Test]
     public void Windows_line_endings_are_accepted()
     {
-        var result = ClientKeyFile.Parse($"anna {HashHex("a-key")}\r\nbob {HashHex("b-key")}\r\n");
+        var result = ClientKeyFileParser.Parse($"anna {HashHex("a-key")}\r\nbob {HashHex("b-key")}\r\n");
 
         result.IsValid.ShouldBeTrue();
         result.Hashes.Count.ShouldBe(2);
@@ -40,7 +40,7 @@ public class ClientKeyFileTests
     [TestCase("anna plaintext-key-by-mistake")]
     public void A_bad_line_makes_the_whole_file_invalid_and_names_only_its_number(string badLine)
     {
-        var result = ClientKeyFile.Parse($"bob {HashHex("b")}\n{badLine}\n");
+        var result = ClientKeyFileParser.Parse($"bob {HashHex("b")}\n{badLine}\n");
 
         result.IsValid.ShouldBeFalse();
         result.Hashes.ShouldBeEmpty();
@@ -51,7 +51,7 @@ public class ClientKeyFileTests
     [Test]
     public void A_name_twice_makes_the_file_invalid()
     {
-        var result = ClientKeyFile.Parse($"anna {HashHex("a")}\nanna {HashHex("b")}\n");
+        var result = ClientKeyFileParser.Parse($"anna {HashHex("a")}\nanna {HashHex("b")}\n");
 
         result.IsValid.ShouldBeFalse();
     }
@@ -59,7 +59,7 @@ public class ClientKeyFileTests
     [Test]
     public void An_empty_file_is_valid_and_has_no_client()
     {
-        var result = ClientKeyFile.Parse(string.Empty);
+        var result = ClientKeyFileParser.Parse(string.Empty);
 
         result.IsValid.ShouldBeTrue();
         result.Hashes.ShouldBeEmpty();

@@ -70,6 +70,21 @@ public class ClientKeyStoreTests
     }
 
     [Test]
+    public void A_revocation_into_an_invalid_file_stays_effective_even_when_logging_the_problem_fails()
+    {
+        Write(Line("anna", "anna-key"));
+        var store = Store(_file, new ThrowingOnErrorLogger());
+        store.Matches(Hash("anna-key")).ShouldBeTrue();
+
+        Write("not a valid line\n");
+        _time.Advance(ReloadInterval);
+        Should.Throw<InvalidOperationException>(() => store.Matches(Hash("anna-key")));
+        _time.Advance(ReloadInterval);
+
+        store.Matches(Hash("anna-key")).ShouldBeFalse();
+    }
+
+    [Test]
     public void The_file_is_read_at_most_once_per_interval()
     {
         Write(Line("anna", "anna-key"));

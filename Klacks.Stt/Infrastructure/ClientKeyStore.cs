@@ -94,6 +94,7 @@ public sealed class ClientKeyStore : IClientKeyStore
             return;
         }
 
+        _hashes = [];
         _hasSnapshot = true;
         _lastContent = content;
         _lastFailure = failure;

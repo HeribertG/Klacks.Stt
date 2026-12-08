@@ -8,6 +8,8 @@
 /// <param name="IdleUnloadSeconds">Unload the recognizer after this many seconds without a request</param>
 /// <param name="ApiKey">Optional admin key; when set, every endpoint except GET /health requires "Authorization: Bearer key", and this key opens every route</param>
 /// <param name="ClientKeyFile">Optional path of the client key file ("name sha256-hex" per line); empty: no client keys</param>
+/// <param name="MaxConcurrentTranscriptions">Transcriptions that may run at once; size it as cores / NumThreads</param>
+/// <param name="MaxConcurrentSpeeches">Speech syntheses that may run at once; size it as cores / NumThreads</param>
 namespace Klacks.Stt.Application;
 
 public class SttOptions
@@ -24,7 +26,12 @@ public class SttOptions
 
     public string ClientKeyFile { get; set; } = string.Empty;
 
+    public int MaxConcurrentTranscriptions { get; set; } = SttConstants.MaxConcurrentTranscriptions;
+
+    public int MaxConcurrentSpeeches { get; set; } = TtsConstants.MaxConcurrentSpeeches;
+
     public bool HasApiKey => !string.IsNullOrWhiteSpace(ApiKey);
 
-    public bool IsValid() => NumThreads > 0 && IdleUnloadSeconds > 0 && !string.IsNullOrWhiteSpace(ModelDirectory);
+    public bool IsValid() => NumThreads > 0 && IdleUnloadSeconds > 0 && MaxConcurrentTranscriptions > 0 && MaxConcurrentSpeeches > 0
+        && !string.IsNullOrWhiteSpace(ModelDirectory);
 }

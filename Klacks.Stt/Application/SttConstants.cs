@@ -56,7 +56,7 @@ public static class SttConstants
     public const int RequestHeadersTimeoutSeconds = 15;
     public const int MinRequestBodyBytesPerSecond = 1024;
     public const int MinRequestBodyGraceSeconds = 5;
-    public const string InvalidOptionsMessage = "Stt options are invalid: NumThreads and IdleUnloadSeconds must be positive and ModelDirectory must be set.";
+    public const string InvalidOptionsMessage = "Stt options are invalid: NumThreads, IdleUnloadSeconds, MaxConcurrentTranscriptions and MaxConcurrentSpeeches must be positive and ModelDirectory must be set.";
     public const string FormFieldFile = "file";
     public const string FormFieldLanguage = "language";
     public const string HttpClientName = "ModelDownload";

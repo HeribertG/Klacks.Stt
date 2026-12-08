@@ -45,8 +45,10 @@ builder.Services.AddSingleton<ISpeechEngine, SherpaSupertonicEngine>();
 builder.Services.AddSingleton<TranscriptionService>();
 builder.Services.AddSingleton<SpeechService>();
 builder.Services.AddSingleton<ClientKeyStore>();
-builder.Services.AddSingleton(new TranscriptionGate(SttConstants.MaxConcurrentTranscriptions, SttConstants.MaxQueuedTranscriptions));
-builder.Services.AddSingleton(new SpeechGate(TtsConstants.MaxConcurrentSpeeches, TtsConstants.MaxQueuedSpeeches));
+builder.Services.AddSingleton(services => new TranscriptionGate(
+    services.GetRequiredService<IOptions<SttOptions>>().Value.MaxConcurrentTranscriptions, SttConstants.MaxQueuedTranscriptions));
+builder.Services.AddSingleton(services => new SpeechGate(
+    services.GetRequiredService<IOptions<SttOptions>>().Value.MaxConcurrentSpeeches, TtsConstants.MaxQueuedSpeeches));
 
 var app = builder.Build();
 var sttOptions = app.Services.GetRequiredService<IOptions<SttOptions>>().Value;

@@ -28,18 +28,19 @@ quietest 100 ms window between 20 and 25 s and the segments are joined with a sp
 
 ## Security
 
-- **API key (optional).** Set `Stt__ApiKey` and every endpoint except `GET /health` requires
+- **API key (optional).** Set `Stt__ApiKey` (the admin key) and every endpoint except `GET /health` requires
   `Authorization: Bearer <key>`; anything else gets 401 `unauthorized`. The key is compared in constant time. With no
   key (the default) the service is open and logs a warning at startup, so leave it empty only when nothing but
   trusted callers can reach the port. The caller (Klacks.Api, Klacks.Updater) must send the header once a key is set.
+  Client keys (see "Several clients") also close the service; then only the admin key installs models.
 - **No browsers.** Any request that carries an `Origin` header is refused with 403 `forbidden_origin`, including
   `/health`. Server-to-server clients never send `Origin`; browsers always do, which blocks CSRF and DNS rebinding.
 - **Host filtering.** `AllowedHosts` defaults to `localhost;127.0.0.1;klacks-stt`; other `Host` values get 400. Add the
   name your callers use (for example `host.docker.internal`) through the `AllowedHosts` environment variable.
 - **Limits.** Request bodies: 25 MB. Audio: 8 to 48 kHz, 1 to 8 channels, 16-bit PCM or 32-bit float, at most 600 s
-  (checked against the bytes actually uploaded, before any buffer is allocated). At most 2 transcriptions run at once and
-  4 more wait; beyond that the answer is 429 `busy` with `Retry-After: 5`. Speech synthesis has its own gate (2 running,
-  4 waiting) so long texts never block recognition; its request bodies are limited to 256 KB. Kestrel allows 32 concurrent connections,
+  (checked against the bytes actually uploaded, before any buffer is allocated). At most 2 transcriptions run at once
+  (`Stt:MaxConcurrentTranscriptions`) and 4 more wait; beyond that the answer is 429 `busy` with `Retry-After: 5`. Speech synthesis has its own gate (2 running,
+  `Stt:MaxConcurrentSpeeches`; 4 waiting) so long texts never block recognition; its request bodies are limited to 256 KB. Kestrel allows 32 concurrent connections,
   15 s for request headers and a request body rate of at least 1 KB/s after a 5 s grace period.
 
 ## Configuration
@@ -51,13 +52,44 @@ Standard ASP.NET Core configuration (`appsettings.json` or environment variables
 | `Stt:ModelDirectory` | `Stt__ModelDirectory` | `/models` | Directory that holds the extracted model folder |
 | `Stt:NumThreads` | `Stt__NumThreads` | `2` | ONNX threads; match the CPU quota |
 | `Stt:IdleUnloadSeconds` | `Stt__IdleUnloadSeconds` | `300` | Unload the model after this many idle seconds |
-| `Stt:ApiKey` | `Stt__ApiKey` | empty | Shared secret for `Authorization: Bearer`; empty disables the check |
+| `Stt:ApiKey` | `Stt__ApiKey` | empty | Admin key for `Authorization: Bearer`, opens every route; empty disables the check unless client keys are set |
+| `Stt:ClientKeyFile` | `Stt__ClientKeyFile` | empty | File with one client key hash per line (see "Several clients"); empty: no client keys |
+| `Stt:MaxConcurrentTranscriptions` | `Stt__MaxConcurrentTranscriptions` | `2` | Transcriptions that run at once (4 more wait) |
+| `Stt:MaxConcurrentSpeeches` | `Stt__MaxConcurrentSpeeches` | `2` | Speech syntheses that run at once (4 more wait) |
 | `AllowedHosts` | `AllowedHosts` | `localhost;127.0.0.1;klacks-stt` | Accepted `Host` headers, separated by `;` |
 | - | `ASPNETCORE_URLS` / `ASPNETCORE_HTTP_PORTS` | image: `8000` | Listen address |
 
 Parakeet is loaded on the first request and needs about 1.1 GB of RAM for 25 s of audio. Supertonic needs about
 0.4 GB (measured peak working set of the whole test process, 2 threads, 208 characters of German, 14 s of audio; the
 real-time factor was about 0.45 on Windows ARM64). Both models loaded at the same time: size the process for the sum.
+
+## Several clients (one key per client)
+
+One service can serve several callers (for example one Distill instance per person on a company server), each with its
+own key, so one key can be revoked without touching the others.
+
+- `Stt__ApiKey` stays the **admin key**: it opens every route, including model installation (`POST /v1/models/{id}`).
+  A single admin key without a client key file behaves exactly as before.
+- `Stt__ClientKeyFile` names a file with one line per client: `<name> <sha256-hex-of-the-key>`. The name is lower case,
+  2 to 32 letters or digits, starting with a letter, and unique. Blank lines and lines starting with `#` are skipped.
+  The file holds only hashes, never a key. Create a line with:
+
+  ```bash
+  key=$(openssl rand -hex 32)
+  printf 'anna %s\n' "$(printf '%s' "$key" | sha256sum | cut -d' ' -f1)"
+  ```
+
+  Use random keys of at least 128 bits (the hash is not salted) and keep the file readable only by the service.
+- A client key may call only `GET /v1/models`, `POST /v1/audio/transcriptions` and `POST /v1/audio/speech`; every other
+  route answers 401. `GET /health` stays open.
+- The file is read again when its modification time or size changes, so a client is added or revoked without a restart.
+  Replace the file by writing a new one and renaming it over the old one. In Docker, bind-mount the **folder** that holds
+  the file, not the file itself: a file bind mount keeps the old inode and never sees the renamed file.
+- A missing, unreadable or invalid file accepts no client key (fail closed). The log names the problem and at most the
+  line number, never the content. An unreadable file is tried again on the next request.
+- Slots: `Stt__NumThreads` is the ONNX threads per running task; `Stt__MaxConcurrentTranscriptions` and
+  `Stt__MaxConcurrentSpeeches` are the tasks that run at once. Size them so that slots x threads stays within the cores
+  of the container (for example 8 cores, 2 threads: up to 4 slots in total). All clients share the same slots.
 
 ## Model download
 

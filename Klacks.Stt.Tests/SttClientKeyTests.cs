@@ -17,12 +17,14 @@ public class SttClientKeyTests
     private const string AdminKey = "admin-key-1";
     private const string AnnaKey = "anna-client-key";
     private const string InstallRoute = "/v1/models/parakeet-tdt-0.6b-v3-int8";
+    private readonly List<WebApplicationFactory<Program>> _derived = [];
     private SttApiFactory _factory = null!;
     private string _folder = null!;
 
     [SetUp]
     public void SetUp()
     {
+        _derived.Clear();
         _factory = new SttApiFactory();
         _folder = Directory.CreateTempSubdirectory("stt-client-").FullName;
         File.WriteAllText(Path.Combine(_folder, "client-keys"),
@@ -32,16 +34,28 @@ public class SttClientKeyTests
     [TearDown]
     public void TearDown()
     {
+        foreach (var derived in _derived)
+        {
+            derived.Dispose();
+        }
+
         _factory.Dispose();
         Directory.Delete(_folder, recursive: true);
     }
 
     private HttpClient Client(string? adminKey, string? bearer) =>
-        WithBearer(_factory.WithWebHostBuilder(builder =>
+        WithBearer(Derived(builder =>
         {
             builder.UseSetting("Stt:ApiKey", adminKey ?? string.Empty);
             builder.UseSetting("Stt:ClientKeyFile", Path.Combine(_folder, "client-keys"));
         }), bearer);
+
+    private WebApplicationFactory<Program> Derived(Action<IWebHostBuilder> configure)
+    {
+        var derived = _factory.WithWebHostBuilder(configure);
+        _derived.Add(derived);
+        return derived;
+    }
 
     private static HttpClient WithBearer(WebApplicationFactory<Program> factory, string? bearer)
     {
@@ -60,6 +74,32 @@ public class SttClientKeyTests
         using var client = Client(AdminKey, AnnaKey);
 
         (await client.GetAsync("/v1/models")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task A_client_route_is_matched_regardless_of_case()
+    {
+        using var client = Client(AdminKey, AnnaKey);
+
+        (await client.GetAsync("/V1/MODELS")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task A_client_key_with_an_origin_header_is_refused_with_403()
+    {
+        using var client = Client(AdminKey, AnnaKey);
+        client.DefaultRequestHeaders.Add("Origin", "https://evil.example");
+
+        (await client.GetAsync("/v1/models")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Test]
+    public async Task A_client_key_with_the_basic_scheme_is_refused()
+    {
+        using var client = Client(AdminKey, null);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", AnnaKey);
+
+        (await client.GetAsync("/v1/models")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Test]
@@ -116,7 +156,7 @@ public class SttClientKeyTests
     [Test]
     public async Task A_single_api_key_without_a_client_key_file_works_as_before()
     {
-        var singleKey = _factory.WithWebHostBuilder(builder => builder.UseSetting("Stt:ApiKey", AdminKey));
+        var singleKey = Derived(builder => builder.UseSetting("Stt:ApiKey", AdminKey));
         using var admin = WithBearer(singleKey, AdminKey);
         using var anna = WithBearer(singleKey, AnnaKey);
         using var anonymous = WithBearer(singleKey, null);
@@ -179,7 +219,7 @@ public class SttClientKeyTests
     }
 
     [Test]
-    public void Client_keys_without_an_admin_key_log_their_own_warning_and_no_key()
+    public async Task Client_keys_without_an_admin_key_log_their_own_warning_and_no_key()
     {
         var provider = new CapturingLoggerProvider();
         using var factory = _factory.WithWebHostBuilder(builder =>
@@ -189,7 +229,7 @@ public class SttClientKeyTests
         });
 
         using var client = WithBearer(factory, AnnaKey);
-        client.GetAsync("/v1/models").GetAwaiter().GetResult();
+        using var response = await client.GetAsync("/v1/models");
 
         provider.Messages.ShouldContain(m => m.Level == LogLevel.Warning && m.Text == SttConstants.ClientKeysWithoutAdminKeyWarning);
         provider.Messages.ShouldNotContain(m => m.Text == SttConstants.ApiKeyMissingWarning);

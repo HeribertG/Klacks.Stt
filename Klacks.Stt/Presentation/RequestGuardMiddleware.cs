@@ -22,7 +22,15 @@ using static Klacks.Stt.Presentation.ErrorResults;
 
 public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOptions> options, IClientKeyStore clientKeys)
 {
+    private static readonly (string Method, string Path)[] ClientRoutes =
+    [
+        (HttpMethods.Get, SttConstants.ModelsRoute),
+        (HttpMethods.Post, SttConstants.TranscriptionsRoute),
+        (HttpMethods.Post, TtsConstants.SpeechRoute),
+    ];
+
     private readonly byte[]? _adminKeyHash = options.Value.HasApiKey ? Hash(options.Value.ApiKey) : null;
+    private readonly bool _open = !options.Value.HasApiKey && !clientKeys.IsConfigured;
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -46,7 +54,7 @@ public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOpt
 
     private bool IsAllowed(HttpRequest request)
     {
-        if (_adminKeyHash is null && !clientKeys.IsConfigured)
+        if (_open)
         {
             return true;
         }
@@ -66,9 +74,8 @@ public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOpt
     }
 
     private static bool IsClientRoute(HttpRequest request) =>
-        (HttpMethods.IsGet(request.Method) && request.Path.Equals(SttConstants.ModelsRoute, StringComparison.OrdinalIgnoreCase))
-        || (HttpMethods.IsPost(request.Method) && request.Path.Equals(SttConstants.TranscriptionsRoute, StringComparison.OrdinalIgnoreCase))
-        || (HttpMethods.IsPost(request.Method) && request.Path.Equals(TtsConstants.SpeechRoute, StringComparison.OrdinalIgnoreCase));
+        ClientRoutes.Any(route => HttpMethods.Equals(request.Method, route.Method)
+            && request.Path.Equals(route.Path, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsHealthCheck(HttpRequest request) =>
         HttpMethods.IsGet(request.Method) && request.Path.Equals(SttConstants.HealthRoute, StringComparison.OrdinalIgnoreCase);

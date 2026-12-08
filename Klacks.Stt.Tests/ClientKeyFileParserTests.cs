@@ -57,6 +57,16 @@ public class ClientKeyFileParserTests
     }
 
     [Test]
+    public void The_same_hash_under_two_names_makes_the_file_invalid_and_names_the_second_line()
+    {
+        var result = ClientKeyFileParser.Parse($"anna {HashHex("shared")}\nbob {HashHex("shared").ToUpperInvariant()}\n");
+
+        result.IsValid.ShouldBeFalse();
+        result.Hashes.ShouldBeEmpty();
+        result.Problem.ShouldBe(string.Format(SttConstants.ClientKeyLineProblem, 2));
+    }
+
+    [Test]
     public void An_empty_file_is_valid_and_has_no_client()
     {
         var result = ClientKeyFileParser.Parse(string.Empty);

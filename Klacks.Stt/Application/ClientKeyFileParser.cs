@@ -2,7 +2,7 @@
 
 /// <summary>
 /// Reads the client key file of a shared speech service: one client per line, "name sha256-hex-of-its-key"; blank lines and lines
-/// starting with '#' are skipped. Any bad line or a name given twice makes the whole file invalid (fail closed). A problem names
+/// starting with '#' are skipped. Any bad line, a name given twice or a hash given twice makes the whole file invalid (fail closed). A problem names
 /// the line number only, never the line itself.
 /// </summary>
 namespace Klacks.Stt.Application;
@@ -25,6 +25,7 @@ public static partial class ClientKeyFileParser
     {
         var hashes = new List<byte[]>();
         var names = new HashSet<string>(StringComparer.Ordinal);
+        var uniqueHashes = new HashSet<string>(StringComparer.Ordinal);
         var lines = text.ReplaceLineEndings().Split(Environment.NewLine);
         for (var index = 0; index < lines.Length; index++)
         {
@@ -35,7 +36,8 @@ public static partial class ClientKeyFileParser
             }
 
             var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length != FieldsPerLine || !NamePattern().IsMatch(parts[0]) || !names.Add(parts[0]) || !TryHash(parts[1], out var hash))
+            if (parts.Length != FieldsPerLine || !NamePattern().IsMatch(parts[0]) || !names.Add(parts[0]) || !TryHash(parts[1], out var hash)
+                || !uniqueHashes.Add(Convert.ToHexString(hash)))
             {
                 return ClientKeyFileResult.Invalid(string.Format(SttConstants.ClientKeyLineProblem, index + 1));
             }

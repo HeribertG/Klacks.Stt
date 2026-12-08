@@ -7,6 +7,7 @@
 /// <param name="NumThreads">ONNX intra-op threads; match the container CPU quota</param>
 /// <param name="IdleUnloadSeconds">Unload the recognizer after this many seconds without a request</param>
 /// <param name="ApiKey">Optional shared secret; when set, every endpoint except GET /health requires "Authorization: Bearer key"</param>
+/// <param name="ClientKeyFile">Optional path of the client key file ("name sha256-hex" per line); empty: no client keys</param>
 namespace Klacks.Stt.Application;
 
 public class SttOptions
@@ -20,6 +21,8 @@ public class SttOptions
     public int IdleUnloadSeconds { get; set; } = 300;
 
     public string ApiKey { get; set; } = string.Empty;
+
+    public string ClientKeyFile { get; set; } = string.Empty;
 
     public bool HasApiKey => !string.IsNullOrWhiteSpace(ApiKey);
 

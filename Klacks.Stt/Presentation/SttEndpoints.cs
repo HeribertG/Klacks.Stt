@@ -91,6 +91,7 @@ public static class SttEndpoints
         }
 
         var language = form[SttConstants.FormFieldLanguage].ToString();
+        var model = form[SttConstants.FormFieldModel].ToString();
 
         using var lease = await gate.TryEnterAsync(cancellationToken);
         if (lease is null)
@@ -108,7 +109,7 @@ public static class SttEndpoints
         TranscriptionOutcome outcome;
         try
         {
-            outcome = await transcriptionService.TranscribeAsync(wav, language, cancellationToken);
+            outcome = await transcriptionService.TranscribeAsync(wav, language, model, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

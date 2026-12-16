@@ -12,6 +12,7 @@ RUN find /app/publish/runtimes -mindepth 1 -maxdepth 1 ! -name linux-x64 ! -name
 FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7 AS final
 WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8000 \
+    MALLOC_ARENA_MAX=2 \
     Stt__ModelDirectory=/models
 RUN mkdir -p /models && chown app /models
 VOLUME /models

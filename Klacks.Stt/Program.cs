@@ -1,7 +1,7 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// Entry point of the local speech service (Parakeet speech to text, Supertonic text to speech): wires configuration,
+/// Entry point of the local speech service (Parakeet or Ribbon speech to text, Supertonic text to speech): wires configuration,
 /// the model stores, the sherpa-onnx engines and the HTTP endpoints. Runs as a console app, in a container or as a Windows service.
 /// </summary>
 
@@ -30,6 +30,11 @@ builder.Services.AddHttpClient(
     SttConstants.HttpClientName,
     client => client.Timeout = TimeSpan.FromMinutes(SttConstants.ModelDownloadTimeoutMinutes));
 builder.Services.AddSingleton<IModelStore, ModelStore>();
+builder.Services.AddSingleton<IRibbonModelStore>(services => new ModelStore(
+    services.GetRequiredService<IHttpClientFactory>(),
+    services.GetRequiredService<IOptions<SttOptions>>(),
+    services.GetRequiredService<ILogger<ModelStore>>(),
+    ModelDefinitions.Ribbon));
 builder.Services.AddSingleton<ISpeechModelStore>(services => new ModelStore(
     services.GetRequiredService<IHttpClientFactory>(),
     services.GetRequiredService<IOptions<SttOptions>>(),
@@ -38,6 +43,7 @@ builder.Services.AddSingleton<ISpeechModelStore>(services => new ModelStore(
 builder.Services.AddSingleton(services => new ModelCatalogue(
 [
     new ModelCatalogueEntry(SttConstants.ModelId, services.GetRequiredService<IModelStore>()),
+    new ModelCatalogueEntry(RibbonConstants.ModelId, services.GetRequiredService<IRibbonModelStore>()),
     new ModelCatalogueEntry(TtsConstants.ModelId, services.GetRequiredService<ISpeechModelStore>()),
 ]));
 builder.Services.AddSingleton<IRecognizerEngine, SherpaParakeetEngine>();

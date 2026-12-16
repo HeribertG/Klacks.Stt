@@ -10,10 +10,13 @@ namespace Klacks.Stt.Tests;
 public class SherpaParakeetEngineTests
 {
     private const int IdleUnloadSeconds = 300;
+    private const string ModelPath = "/models/one";
+    private const string OtherModelPath = "/models/two";
     private static readonly float[] Samples = new float[16000];
 
     private FakeTimeProvider _time = null!;
     private List<FakeRecognizerHandle> _handles = null!;
+    private List<string> _paths = null!;
     private Func<float[], string>? _decode;
 
     [SetUp]
@@ -21,6 +24,7 @@ public class SherpaParakeetEngineTests
     {
         _time = new FakeTimeProvider();
         _handles = [];
+        _paths = [];
         _decode = null;
     }
 
@@ -29,18 +33,33 @@ public class SherpaParakeetEngineTests
     {
         using var engine = CreateEngine();
 
-        await engine.TranscribeAsync(Samples, CancellationToken.None);
-        await engine.TranscribeAsync(Samples, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
 
         _handles.Count.ShouldBe(1);
         _handles[0].DecodeCount.ShouldBe(2);
     }
 
     [Test]
+    public async Task TranscribeAsync_OtherModel_ReleasesTheLoadedOneBeforeLoading()
+    {
+        using var engine = CreateEngine();
+
+        await engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, OtherModelPath, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, OtherModelPath, CancellationToken.None);
+
+        _paths.ShouldBe([ModelPath, OtherModelPath]);
+        _handles[0].Disposed.ShouldBeTrue();
+        _handles[1].Disposed.ShouldBeFalse();
+        _handles[1].DecodeCount.ShouldBe(2);
+    }
+
+    [Test]
     public async Task IdleTimer_AfterIdlePeriod_UnloadsHandle()
     {
         using var engine = CreateEngine();
-        await engine.TranscribeAsync(Samples, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
 
         _time.Advance(IdlePlusOneCheck());
 
@@ -51,7 +70,7 @@ public class SherpaParakeetEngineTests
     public async Task IdleTimer_BeforeIdlePeriod_KeepsHandle()
     {
         using var engine = CreateEngine();
-        await engine.TranscribeAsync(Samples, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
 
         _time.Advance(TimeSpan.FromSeconds(IdleUnloadSeconds / 2));
 
@@ -70,7 +89,7 @@ public class SherpaParakeetEngineTests
             return "late";
         };
         using var engine = CreateEngine();
-        var pending = engine.TranscribeAsync(Samples, CancellationToken.None);
+        var pending = engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
         decodeStarted.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue();
 
         _time.Advance(IdlePlusOneCheck());
@@ -86,10 +105,10 @@ public class SherpaParakeetEngineTests
     public async Task TranscribeAsync_AfterUnload_ReloadsHandle()
     {
         using var engine = CreateEngine();
-        await engine.TranscribeAsync(Samples, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
         _time.Advance(IdlePlusOneCheck());
 
-        await engine.TranscribeAsync(Samples, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
 
         _handles.Count.ShouldBe(2);
         _handles[0].Disposed.ShouldBeTrue();
@@ -100,7 +119,7 @@ public class SherpaParakeetEngineTests
     public async Task Dispose_WhileIdle_DisposesHandle()
     {
         var engine = CreateEngine();
-        await engine.TranscribeAsync(Samples, CancellationToken.None);
+        await engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None);
 
         engine.Dispose();
 
@@ -113,7 +132,7 @@ public class SherpaParakeetEngineTests
         var engine = CreateEngine();
         engine.Dispose();
 
-        await Should.ThrowAsync<ObjectDisposedException>(() => engine.TranscribeAsync(Samples, CancellationToken.None));
+        await Should.ThrowAsync<ObjectDisposedException>(() => engine.TranscribeAsync(Samples, ModelPath, CancellationToken.None));
     }
 
     [Test]
@@ -123,7 +142,7 @@ public class SherpaParakeetEngineTests
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        await Should.ThrowAsync<OperationCanceledException>(() => engine.TranscribeAsync(Samples, cts.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => engine.TranscribeAsync(Samples, ModelPath, cts.Token));
         _handles.Count.ShouldBe(0);
     }
 
@@ -133,8 +152,10 @@ public class SherpaParakeetEngineTests
     private SherpaParakeetEngine CreateEngine()
     {
         var options = Options.Create(new SttOptions { IdleUnloadSeconds = IdleUnloadSeconds });
-        IRecognizerHandle Factory()
+        IRecognizerHandle Factory(string modelPath)
         {
+            _handles.ShouldAllBe(loaded => loaded.Disposed);
+            _paths.Add(modelPath);
             var handle = new FakeRecognizerHandle(_decode);
             _handles.Add(handle);
             return handle;

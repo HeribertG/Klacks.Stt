@@ -123,13 +123,39 @@ public class SttEndpointsTests
     public async Task Transcribe_Supported_ReturnsText()
     {
         _factory.ModelStore.IsInstalled.Returns(true);
-        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>()).Returns("Hallo Welt");
+        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns("Hallo Welt");
 
         var response = await _client.PostAsync("/v1/audio/transcriptions", AudioForm("de"));
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         json.GetProperty("text").GetString().ShouldBe("Hallo Welt");
+    }
+
+    [Test]
+    public async Task Transcribe_RibbonNamed_UsesTheRibbonFolder()
+    {
+        _factory.RibbonModelStore.IsInstalled.Returns(true);
+        _factory.RibbonModelStore.ModelPath.Returns("/models/ribbon");
+        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), "/models/ribbon", Arg.Any<CancellationToken>()).Returns("Nebel");
+
+        var response = await _client.PostAsync("/v1/audio/transcriptions", AudioForm("de", RibbonConstants.ModelId));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("text").GetString().ShouldBe("Nebel");
+    }
+
+    [Test]
+    public async Task InstallModel_Ribbon_InstallsOnlyRibbonAndListsIt()
+    {
+        var response = await _client.PostAsync($"/v1/models/{RibbonConstants.ModelId}", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        await _factory.RibbonModelStore.Received(1).InstallAsync(Arg.Any<CancellationToken>());
+        await _factory.ModelStore.DidNotReceiveWithAnyArgs().InstallAsync(default);
+
+        _factory.RibbonModelStore.IsInstalled.Returns(true);
+        (await GetJsonAsync("/v1/models")).GetProperty("data")[0].GetProperty("id").GetString().ShouldBe(RibbonConstants.ModelId);
     }
 
     [Test]
@@ -182,7 +208,7 @@ public class SttEndpointsTests
     public async Task Transcribe_EngineThrows_Returns500WithoutDetails()
     {
         _factory.ModelStore.IsInstalled.Returns(true);
-        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>())
+        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException(LeakedPath));
 
         var response = await _client.PostAsync("/v1/audio/transcriptions", AudioForm("de"));
@@ -237,7 +263,7 @@ public class SttEndpointsTests
 
         response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
         (await ErrorCodeAsync(response)).ShouldBe("audio_too_long");
-        await _factory.Engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
+        await _factory.Engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default!, default);
     }
 
     [Test]
@@ -246,7 +272,7 @@ public class SttEndpointsTests
         _factory.ModelStore.IsInstalled.Returns(true);
         var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<CancellationToken>())
+        _factory.Engine.TranscribeAsync(Arg.Any<float[]>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 started.TrySetResult();
@@ -283,13 +309,13 @@ public class SttEndpointsTests
         limits.MinRequestBodyDataRate.GracePeriod.ShouldBe(TimeSpan.FromSeconds(SttConstants.MinRequestBodyGraceSeconds));
     }
 
-    private static MultipartFormDataContent AudioForm(string language)
+    private static MultipartFormDataContent AudioForm(string language, string model = "whisper-1")
     {
         var wav = TestAudio.Pcm16Wav(TestAudio.Sine(16000, 1), 16000, 1);
         return new MultipartFormDataContent
         {
             { new ByteArrayContent(wav), "file", "audio.wav" },
-            { new StringContent("whisper-1"), "model" },
+            { new StringContent(model), "model" },
             { new StringContent(language), "language" },
         };
     }

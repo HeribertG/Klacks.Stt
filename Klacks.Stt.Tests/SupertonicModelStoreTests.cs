@@ -50,6 +50,15 @@ public class SupertonicModelStoreTests
     }
 
     [Test]
+    public void Definitions_HaveTheirOwnFolders()
+    {
+        ModelDefinition[] all = [ModelDefinitions.Parakeet, ModelDefinitions.Ribbon, ModelDefinitions.Supertonic];
+
+        all.Select(definition => definition.RootFolder).ShouldBeUnique();
+        all.Select(definition => definition.WorkFolder).ShouldBeUnique();
+    }
+
+    [Test]
     public async Task InstallAsync_ValidArchive_InstallsIntoTheSupertonicFolder()
     {
         var archive = ValidSupertonicArchive();
@@ -91,6 +100,32 @@ public class SupertonicModelStoreTests
         }
 
         store.IsInstalled.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task InstallAsync_OlderParakeetWithoutVocabulary_IsReplaced()
+    {
+        var archive = TestModelArchive.BuildValid();
+        var factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(SttConstants.HttpClientName).Returns(_ => new HttpClient(new CountingHttpMessageHandler(archive)));
+        var store = new ModelStore(
+            factory,
+            Options.Create(new SttOptions { ModelDirectory = _directory }),
+            NullLogger<ModelStore>.Instance,
+            TranscriptionUrl,
+            TestModelArchive.Sha256Hex(archive),
+            archive.Length);
+        Directory.CreateDirectory(store.ModelPath);
+        foreach (var file in ModelDefinitions.Parakeet.RequiredFiles.Where(file => file != SttConstants.VocabularyFile))
+        {
+            await File.WriteAllTextAsync(Path.Combine(store.ModelPath, file), "old");
+        }
+
+        store.IsInstalled.ShouldBeFalse();
+        await store.InstallAsync();
+
+        store.IsInstalled.ShouldBeTrue();
+        (await File.ReadAllTextAsync(Path.Combine(store.ModelPath, SttConstants.EncoderFile))).ShouldBe("data");
     }
 
     [Test]

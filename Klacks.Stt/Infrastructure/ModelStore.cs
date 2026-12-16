@@ -1,7 +1,7 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// Downloads a pinned model archive (Parakeet or Supertonic), verifies its SHA-256, extracts it atomically into the model
+/// Downloads a pinned model archive (Parakeet, Ribbon or Supertonic), verifies its SHA-256, extracts it atomically into the model
 /// directory and reports whether all model files are present. One installation runs at a time per model.
 /// </summary>
 /// <param name="httpClientFactory">Provides the HTTP client used for the archive download</param>
@@ -21,7 +21,7 @@ using Klacks.Stt.Application;
 using Klacks.Stt.Domain;
 using Microsoft.Extensions.Options;
 
-public class ModelStore : IModelStore, ISpeechModelStore
+public class ModelStore : IModelStore, IRibbonModelStore, ISpeechModelStore
 {
     private const int CopyBufferSize = 81920;
 

@@ -14,6 +14,8 @@ public class SttApiFactory : WebApplicationFactory<Program>
 {
     public IModelStore ModelStore { get; } = Substitute.For<IModelStore>();
 
+    public IRibbonModelStore RibbonModelStore { get; } = Substitute.For<IRibbonModelStore>();
+
     public IRecognizerEngine Engine { get; } = Substitute.For<IRecognizerEngine>();
 
     public ISpeechModelStore SpeechModelStore { get; } = Substitute.For<ISpeechModelStore>();
@@ -24,10 +26,12 @@ public class SttApiFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IModelStore>();
+            services.RemoveAll<IRibbonModelStore>();
             services.RemoveAll<IRecognizerEngine>();
             services.RemoveAll<ISpeechModelStore>();
             services.RemoveAll<ISpeechEngine>();
             services.AddSingleton(ModelStore);
+            services.AddSingleton(RibbonModelStore);
             services.AddSingleton(Engine);
             services.AddSingleton(SpeechModelStore);
             services.AddSingleton(SpeechEngine);

@@ -36,7 +36,7 @@ public class SttSecurityTests
         (await ErrorCodeAsync(response)).ShouldBe("unauthorized");
         response.Headers.WwwAuthenticate.ToString().ShouldBe("Bearer");
         _ = _factory.ModelStore.DidNotReceive().IsInstalled;
-        await _factory.Engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
+        await _factory.Engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default!, default);
     }
 
     [TestCase("wrong-key")]
@@ -141,7 +141,7 @@ public class SttSecurityTests
         var response = await client.PostAsync("/v1/audio/transcriptions", AudioForm());
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        await _factory.Engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default);
+        await _factory.Engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default!, default);
     }
 
     [Test]

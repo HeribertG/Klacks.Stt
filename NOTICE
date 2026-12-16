@@ -7,6 +7,11 @@ Modified: converted to ONNX and quantized to int8 by the k2-fsa/sherpa-onnx proj
 The model is provided "as is" without warranties of any kind; see Section 5 (Disclaimer of Warranties and Limitation
 of Liability) of the licence: https://creativecommons.org/licenses/by/4.0/legalcode#s5
 
+Second speech model (downloaded only on request, not part of this repository):
+Ribbon 1 — Copyright (c) OpenWhispr — AGPL-3.0
+https://huggingface.co/OpenWhispr/ribbon-1
+Built on Parakeet TDT 0.6B v3 (see above); the int8 ONNX files are the ones its author publishes.
+
 Voice model (downloaded at install time, not part of this repository):
 Supertonic 3 — Copyright (c) Supertone Inc. — BigScience OpenRAIL-M
 https://huggingface.co/Supertone/supertonic-3 — https://www.licenses.ai/ai-pubs-open-rails-vz1

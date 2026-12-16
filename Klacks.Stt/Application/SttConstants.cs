@@ -10,13 +10,14 @@ public static class SttConstants
 {
     public const string ModelId = "parakeet-tdt-0.6b-v3-int8";
     public const string ModelArchiveUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
-    public const string ModelArchiveSha256 = "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9";
-    public const long ModelArchiveBytes = 487_211_443;
+    public const string ModelArchiveSha256 = "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1";
+    public const long ModelArchiveBytes = 488_251_891;
     public const string ModelArchiveRootFolder = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
     public const string EncoderFile = "encoder.int8.onnx";
     public const string DecoderFile = "decoder.int8.onnx";
     public const string JoinerFile = "joiner.int8.onnx";
     public const string TokensFile = "tokens.txt";
+    public const string VocabularyFile = "bpe.vocab";
     public const string SherpaModelType = "nemo_transducer";
     public const string SherpaDecodingMethod = "greedy_search";
     public const int SampleRate = 16000;
@@ -60,6 +61,7 @@ public static class SttConstants
     public const string InvalidOptionsMessage = "Stt options are invalid: NumThreads, IdleUnloadSeconds, MaxConcurrentTranscriptions and MaxConcurrentSpeeches must be positive and ModelDirectory must be set.";
     public const string FormFieldFile = "file";
     public const string FormFieldLanguage = "language";
+    public const string FormFieldModel = "model";
     public const string HttpClientName = "ModelDownload";
     public const string WindowsServiceName = "KlacksStt";
     public const int ModelDownloadTimeoutMinutes = 30;

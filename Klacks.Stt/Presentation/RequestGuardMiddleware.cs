@@ -3,9 +3,9 @@
 /// <summary>
 /// First line of defence for every request: rejects requests that carry an Origin header (browsers always send it, the
 /// server-to-server clients of Klacks never do, so this blocks CSRF and DNS rebinding) and, when an admin key or a client key
-/// file is configured, requires "Authorization: Bearer key" on every endpoint except GET /health. The admin key (Stt:ApiKey)
-/// opens every route; a client key (its SHA-256 listed in Stt:ClientKeyFile) opens only GET /v1/models,
-/// POST /v1/audio/transcriptions and POST /v1/audio/speech. Runs before any endpoint reads the request body.
+/// file is configured, requires "Authorization: Bearer key" on every endpoint except GET /health. The admin key (Stt:ApiKey, or the
+/// content of Stt:ApiKeyFile) opens every route; a client key (its SHA-256 listed in Stt:ClientKeyFile) opens only
+/// GET /v1/models, POST /v1/audio/transcriptions, POST /v1/audio/speech and GET /version. Runs before any endpoint reads the request body.
 /// </summary>
 /// <param name="next">Next middleware in the pipeline</param>
 /// <param name="options">Supplies the optional admin key</param>
@@ -27,6 +27,7 @@ public sealed class RequestGuardMiddleware(RequestDelegate next, IOptions<SttOpt
         (HttpMethods.Get, SttConstants.ModelsRoute),
         (HttpMethods.Post, SttConstants.TranscriptionsRoute),
         (HttpMethods.Post, TtsConstants.SpeechRoute),
+        (HttpMethods.Get, SttConstants.VersionRoute),
     ];
 
     private readonly byte[]? _adminKeyHash = options.Value.HasApiKey ? Hash(options.Value.ApiKey) : null;

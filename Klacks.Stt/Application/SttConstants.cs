@@ -75,4 +75,14 @@ public static class SttConstants
     public const string ModelInstallRoute = "/v1/models/{**id}";
     public const string TranscriptionsRoute = "/v1/audio/transcriptions";
     public const string HealthRoute = "/health";
+    public const string VersionRoute = "/version";
+    public const char InformationalVersionMetadataSeparator = '+';
+    public const int AdminKeyFileMaxBytes = 4096;
+    public const string AdminKeyBothSetProblem = "Stt:ApiKey and Stt:ApiKeyFile are both set; set only one of them.";
+    public const string AdminKeyFileMissingProblem = "The admin key file '{0}' (Stt:ApiKeyFile) does not exist.";
+    public const string AdminKeyFileUnreadableProblem = "The admin key file '{0}' (Stt:ApiKeyFile) cannot be read ({1}).";
+    public const string AdminKeyFileTooLargeProblem = "The admin key file '{0}' (Stt:ApiKeyFile) is larger than {1} bytes.";
+    public const string AdminKeyFileTooOpenProblem = "The admin key file '{0}' (Stt:ApiKeyFile) is accessible to other users; allow only the service account (Linux: mode 0600 or 0400; Windows: no access for Everyone, Users, Authenticated Users, Interactive, Network, Guests or Anonymous).";
+    public const string AdminKeyFileEmptyProblem = "The admin key file (Stt:ApiKeyFile) is empty.";
+    public const string AdminKeyFileMalformedProblem = "The admin key in Stt:ApiKeyFile contains line breaks, control characters or surrounding spaces; only one trailing line break is allowed.";
 }

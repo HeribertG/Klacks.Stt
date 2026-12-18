@@ -82,6 +82,7 @@ public class SttClientKeyTests
         using var client = Client(AdminKey, AnnaKey);
 
         (await client.GetAsync("/V1/MODELS")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetAsync("/VERSION")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Test]
@@ -128,6 +129,9 @@ public class SttClientKeyTests
     [TestCase("/v1/models/x")]
     [TestCase("/v1/modelsx")]
     [TestCase("/v1/audio/transcriptions/x")]
+    [TestCase("/version/")]
+    [TestCase("/versionx")]
+    [TestCase("/v1/version")]
     public async Task Client_routes_match_exactly_not_by_prefix(string path)
     {
         using var client = Client(AdminKey, AnnaKey);

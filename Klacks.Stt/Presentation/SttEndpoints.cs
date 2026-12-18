@@ -1,7 +1,7 @@
 // Copyright (c) Heribert Gasparoli. SPDX-License-Identifier: AGPL-3.0-only
 
 /// <summary>
-/// Maps the Speaches/OpenAI-compatible HTTP surface of the service: health, model listing and installation, audio
+/// Maps the Speaches/OpenAI-compatible HTTP surface of the service: health, version, model listing and installation, audio
 /// transcription and speech synthesis. Errors are returned as { "error": { "code", "message" } }.
 /// </summary>
 namespace Klacks.Stt.Presentation;
@@ -17,6 +17,7 @@ public static class SttEndpoints
     public static void MapSttEndpoints(this WebApplication app)
     {
         app.MapGet(SttConstants.HealthRoute, () => Results.Ok(new { }));
+        app.MapGet(SttConstants.VersionRoute, () => Results.Ok(new VersionResponse(ServiceVersion.Current)));
         app.MapGet(SttConstants.ModelsRoute, ListModels);
         app.MapPost(SttConstants.ModelInstallRoute, InstallModelAsync);
         app.MapPost(SttConstants.TranscriptionsRoute, TranscribeAsync)

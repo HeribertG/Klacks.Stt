@@ -24,6 +24,7 @@ builder.WebHost.ConfigureKestrel(options =>
 });
 builder.Services.AddOptions<SttOptions>()
     .Bind(builder.Configuration.GetSection(SttOptions.SectionName))
+    .PostConfigure(AdminKeyFileReader.Apply)
     .Validate(options => options.IsValid(), SttConstants.InvalidOptionsMessage)
     .ValidateOnStart();
 builder.Services.AddHttpClient(

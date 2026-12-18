@@ -6,7 +6,7 @@ namespace Klacks.Stt.Tests;
 
 /// <summary>
 /// The shared speech service must never store a recording or a text between requests: file writes are allowed only in the model
-/// store (model archives and their extraction).
+/// store (model archives and their extraction). The admin key file reader only opens its file read-only.
 /// </summary>
 [TestFixture]
 public class NoRecordingWriteGuardTests
@@ -15,7 +15,7 @@ public class NoRecordingWriteGuardTests
         @"File\.(Write|Create|Open|Move|Copy|Append)|new\s+FileStream|Directory\.Create|GetTempFileName|GetTempPath|StreamWriter\(",
         RegexOptions.CultureInvariant);
 
-    private static readonly string[] Allowed = ["Infrastructure/ModelStore.cs"];
+    private static readonly string[] Allowed = ["Infrastructure/ModelStore.cs", "Infrastructure/AdminKeyFileReader.cs"];
 
     [Test]
     public void Only_the_model_store_writes_files()

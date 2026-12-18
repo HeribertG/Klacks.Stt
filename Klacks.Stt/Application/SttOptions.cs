@@ -7,6 +7,7 @@
 /// <param name="NumThreads">ONNX intra-op threads; match the container CPU quota</param>
 /// <param name="IdleUnloadSeconds">Unload the recognizer after this many seconds without a request</param>
 /// <param name="ApiKey">Optional admin key; when set, every endpoint except GET /health requires "Authorization: Bearer key", and this key opens every route</param>
+/// <param name="ApiKeyFile">Optional path of a file holding the admin key instead of ApiKey; read once at start, fail closed, never together with ApiKey</param>
 /// <param name="ClientKeyFile">Optional path of the client key file ("name sha256-hex" per line); empty: no client keys</param>
 /// <param name="MaxConcurrentTranscriptions">Transcriptions that may run at once; size it as cores / NumThreads</param>
 /// <param name="MaxConcurrentSpeeches">Speech syntheses that may run at once; size it as cores / NumThreads</param>
@@ -23,6 +24,8 @@ public class SttOptions
     public int IdleUnloadSeconds { get; set; } = 300;
 
     public string ApiKey { get; set; } = string.Empty;
+
+    public string ApiKeyFile { get; set; } = string.Empty;
 
     public string ClientKeyFile { get; set; } = string.Empty;
 

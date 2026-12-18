@@ -21,6 +21,7 @@ The models are installed independently; each is loaded on first use and unloaded
 | Method and path | Description |
 |---|---|
 | `GET /health` | 200 `{}`; needs no model |
+| `GET /version` | 200 `{ "version": "1.3.0" }`: the service version (the `<Version>` of `Klacks.Stt.csproj`, without build metadata). Needs the admin key or a client key once keys are configured; open like every route when none is |
 | `GET /v1/models` | `{ "data": [ { "id": "..." } ] }` with every installed model (`parakeet-tdt-0.6b-v3-int8`, `ribbon-1-int8`, `supertonic-3-int8`); an empty list when none is installed |
 | `POST /v1/models/{id}` | Downloads the pinned archive of the model, verifies its SHA-256 and extracts it. 201 when installed now, 200 when already present, 404 `unknown_model`, 502 `download_failed` |
 | `POST /v1/audio/transcriptions` | Multipart `file` (WAV: PCM 16-bit or float 32-bit, 8 to 48 kHz, 1 to 8 channels, at most 600 s), optional `language` and `model`: `ribbon-1-int8` selects Ribbon 1, any other name or none means Parakeet; `prompt` is ignored. 200 `{ "text": "..." }`, 400 `unsupported_language` / `invalid_audio`, 413 `payload_too_large` / `audio_too_long`, 429 `busy` (with `Retry-After`), 503 `model_not_installed` |
@@ -31,7 +32,7 @@ quietest 100 ms window between 20 and 25 s and the segments are joined with a sp
 
 ## Security
 
-- **API key (optional).** Set `Stt__ApiKey` (the admin key) and every endpoint except `GET /health` requires
+- **API key (optional).** Set `Stt__ApiKey` (the admin key) or `Stt__ApiKeyFile` (a file holding it) and every endpoint except `GET /health` requires
   `Authorization: Bearer <key>`; anything else gets 401 `unauthorized`. The key is compared in constant time. With no
   key (the default) the service is open and logs a warning at startup, so leave it empty only when nothing but
   trusted callers can reach the port. The caller (Klacks.Api, Klacks.Updater) must send the header once a key is set.
@@ -56,6 +57,7 @@ Standard ASP.NET Core configuration (`appsettings.json` or environment variables
 | `Stt:NumThreads` | `Stt__NumThreads` | `2` | ONNX threads; match the CPU quota |
 | `Stt:IdleUnloadSeconds` | `Stt__IdleUnloadSeconds` | `300` | Unload the model after this many idle seconds |
 | `Stt:ApiKey` | `Stt__ApiKey` | empty | Admin key for `Authorization: Bearer`, opens every route; empty disables the check unless client keys are set |
+| `Stt:ApiKeyFile` | `Stt__ApiKeyFile` | empty | File holding the admin key instead of `Stt:ApiKey` (see "Admin key from a file"); never together with `Stt:ApiKey` |
 | `Stt:ClientKeyFile` | `Stt__ClientKeyFile` | empty | File with one client key hash per line (see "Several clients"); empty: no client keys |
 | `Stt:MaxConcurrentTranscriptions` | `Stt__MaxConcurrentTranscriptions` | `2` | Transcriptions that run at once (4 more wait) |
 | `Stt:MaxConcurrentSpeeches` | `Stt__MaxConcurrentSpeeches` | `2` | Speech syntheses that run at once (4 more wait) |
@@ -70,6 +72,26 @@ same time: size the process for the sum.
 
 On Linux set `MALLOC_ARENA_MAX=2` (the image does): without it glibc keeps the memory of a released model, and the process
 grew to 4.4 GB after eight switches between the two recognition models instead of staying below 2 GB.
+
+## Admin key from a file
+
+`Stt__ApiKeyFile` names a file that holds the admin key, so the key needs to be neither in the environment nor in
+`appsettings.json`. It is read once at start and works exactly like `Stt__ApiKey`; change it with a restart.
+
+- The file holds the plain key, UTF-8, at most 4096 bytes. One trailing line break (`\n` or `\r\n`) is removed; any other
+  line break, control character or leading/trailing space is refused.
+- An empty or blank value means "not set", as for `Stt__ApiKey`.
+- Fail closed: if the setting names a file and the file is missing, unreadable, too large, empty, malformed or accessible to
+  other users, the service does not start and names the problem (and the path, never the key). Setting `Stt__ApiKey` as
+  well is also a start error.
+- Linux and macOS: the file must grant nothing to group or others (mode `0600` or `0400`) and be readable by the service
+  user. In the image that is `app` (uid 1654): for example `chown 1654 stt-admin-key && chmod 0400 stt-admin-key`. Swarm
+  secrets default to `0444` and Kubernetes secret volumes to `0644`; set the mode to `0400` and make uid 1654 the owner. A Compose `file:` secret is a
+  bind mount and keeps the owner and mode of the host file.
+- Windows: no allow rule (explicit or inherited) may give Everyone, Users, Authenticated Users, Interactive, Network,
+  Guests or Anonymous read, write or permission rights on the file; groups are compared by SID. SYSTEM, Administrators and the
+  service account are fine. Other accounts and domain groups are not checked: keep the file in a folder that only SYSTEM,
+  Administrators and the service account can open.
 
 ## Several clients (one key per client)
 
@@ -88,8 +110,8 @@ own key, so one key can be revoked without touching the others.
   ```
 
   Use random keys of at least 128 bits (the hash is not salted) and keep the file readable only by the service.
-- A client key may call only `GET /v1/models`, `POST /v1/audio/transcriptions` and `POST /v1/audio/speech`; every other
-  route answers 401. `GET /health` stays open.
+- A client key may call only `GET /v1/models`, `POST /v1/audio/transcriptions`, `POST /v1/audio/speech` and
+  `GET /version`; every other route answers 401. `GET /health` stays open.
 - The file is read at start and its content is checked again about once per second; the keys change only when the
   content differs (modification time and size are not used). A client is added, swapped or revoked without a restart,
   and a revocation takes effect within about one second. Replace the file by writing a new one and renaming it over the
@@ -124,7 +146,8 @@ curl -H "Authorization: Bearer change-me" -H "Content-Type: application/json" -d
 
 Image tags: a stable release `vX.Y.Z` publishes `X.Y.Z` and `latest` (a prerelease only its own version); pushes to
 `main` publish `edge` and never move `latest`. Deployments must pin `KLACKS_STT_TAG` to a released version (`X.Y.Z`)
-instead of relying on `latest` or `edge`. The base images in the Dockerfile are pinned by digest and NuGet
+instead of relying on `latest` or `edge`. The `<Version>` in `Klacks.Stt/Klacks.Stt.csproj` is what `GET /version` reports;
+it must equal the release tag (`vX.Y.Z` needs `X.Y.Z`), otherwise the tag build fails before any image is pushed. The base images in the Dockerfile are pinned by digest and NuGet
 restore is locked (`packages.lock.json`); refresh both deliberately when updating the runtime or a package.
 
 A bind-mounted `/models` directory must be writable by the container user (`app`, uid 1654), for example

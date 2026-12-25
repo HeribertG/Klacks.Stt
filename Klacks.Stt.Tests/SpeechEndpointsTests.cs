@@ -319,6 +319,8 @@ public class SpeechEndpointsTests
     [Test]
     public async Task InstallModel_Supertonic_AlreadyInstalled_Returns200WithoutDownload()
     {
+        _factory.SpeechModelStore.IsCurrent.Returns(true);
+
         var response = await _client.PostAsync($"/v1/models/{TtsConstants.ModelId}", null);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);

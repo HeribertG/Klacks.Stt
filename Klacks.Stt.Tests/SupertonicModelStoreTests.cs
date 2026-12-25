@@ -103,7 +103,7 @@ public class SupertonicModelStoreTests
     }
 
     [Test]
-    public async Task InstallAsync_OlderParakeetWithoutVocabulary_IsReplaced()
+    public async Task InstallAsync_OlderParakeetWithoutVocabulary_StaysUsableAndIsReplaced()
     {
         var archive = TestModelArchive.BuildValid();
         var factory = Substitute.For<IHttpClientFactory>();
@@ -116,15 +116,16 @@ public class SupertonicModelStoreTests
             TestModelArchive.Sha256Hex(archive),
             archive.Length);
         Directory.CreateDirectory(store.ModelPath);
-        foreach (var file in ModelDefinitions.Parakeet.RequiredFiles.Where(file => file != SttConstants.VocabularyFile))
+        foreach (var file in ModelDefinitions.Parakeet.RequiredFiles)
         {
             await File.WriteAllTextAsync(Path.Combine(store.ModelPath, file), "old");
         }
 
-        store.IsInstalled.ShouldBeFalse();
+        store.IsInstalled.ShouldBeTrue();
+        store.IsCurrent.ShouldBeFalse();
         await store.InstallAsync();
 
-        store.IsInstalled.ShouldBeTrue();
+        store.IsCurrent.ShouldBeTrue();
         (await File.ReadAllTextAsync(Path.Combine(store.ModelPath, SttConstants.EncoderFile))).ShouldBe("data");
     }
 

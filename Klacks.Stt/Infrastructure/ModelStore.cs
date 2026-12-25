@@ -67,9 +67,11 @@ public class ModelStore : IModelStore, IRibbonModelStore, ISpeechModelStore
 
     public bool IsInstalled => _definition.RequiredFiles.All(file => File.Exists(Path.Combine(ModelPath, file)));
 
+    public bool IsCurrent => IsInstalled && (_definition.CurrentFile is null || File.Exists(Path.Combine(ModelPath, _definition.CurrentFile)));
+
     public async Task InstallAsync(CancellationToken cancellationToken = default)
     {
-        if (IsInstalled)
+        if (IsCurrent)
         {
             return;
         }
@@ -77,7 +79,7 @@ public class ModelStore : IModelStore, IRibbonModelStore, ISpeechModelStore
         await _installLock.WaitAsync(cancellationToken);
         try
         {
-            if (IsInstalled)
+            if (IsCurrent)
             {
                 return;
             }

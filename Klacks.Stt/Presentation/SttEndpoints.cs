@@ -43,7 +43,7 @@ public static class SttEndpoints
             return Error(StatusCodes.Status404NotFound, SttConstants.ErrorUnknownModel, $"Unknown model '{id}'.");
         }
 
-        if (modelStore.IsInstalled)
+        if (modelStore.IsCurrent)
         {
             return Results.Ok();
         }

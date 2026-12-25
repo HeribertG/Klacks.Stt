@@ -6,6 +6,8 @@ public interface IModelStore
 {
     bool IsInstalled { get; }
 
+    bool IsCurrent { get; }
+
     string ModelPath { get; }
 
     Task InstallAsync(CancellationToken cancellationToken = default);

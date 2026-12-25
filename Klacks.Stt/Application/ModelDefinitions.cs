@@ -2,8 +2,8 @@
 
 /// <summary>
 /// The pinned definitions of the models the service can install: Parakeet and Ribbon 1 (speech to text) and Supertonic 3
-/// (text to speech). The vocabulary file of the recognition models is not read by the engine; it is required because only the
-/// Parakeet archive republished on 2026-12-14 has it, so an older and less accurate copy counts as not installed and is replaced.
+/// (text to speech). The vocabulary file of Parakeet is not read by the engine; it marks the archive of 2026-12-14. An older and
+/// less accurate copy without it stays usable, so an update never stops the recognition, and the next installation replaces it.
 /// </summary>
 namespace Klacks.Stt.Application;
 
@@ -21,9 +21,9 @@ public static class ModelDefinitions
             SttConstants.DecoderFile,
             SttConstants.JoinerFile,
             SttConstants.TokensFile,
-            SttConstants.VocabularyFile,
         ],
-        SttConstants.DownloadFolder);
+        SttConstants.DownloadFolder,
+        SttConstants.VocabularyFile);
 
     public static readonly ModelDefinition Ribbon = new(
         RibbonConstants.ModelArchiveUrl,

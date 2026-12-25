@@ -88,12 +88,24 @@ public class SttEndpointsTests
     [Test]
     public async Task InstallModel_AlreadyInstalled_Returns200WithoutDownload()
     {
-        _factory.ModelStore.IsInstalled.Returns(true);
+        _factory.ModelStore.IsCurrent.Returns(true);
 
         var response = await _client.PostAsync($"/v1/models/{SttConstants.ModelId}", null);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         await _factory.ModelStore.DidNotReceiveWithAnyArgs().InstallAsync(default);
+    }
+
+    [Test]
+    public async Task InstallModel_OlderCopyInstalled_InstallsTheCurrentOne()
+    {
+        _factory.ModelStore.IsInstalled.Returns(true);
+        _factory.ModelStore.IsCurrent.Returns(false);
+
+        var response = await _client.PostAsync($"/v1/models/{SttConstants.ModelId}", null);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        await _factory.ModelStore.Received(1).InstallAsync(Arg.Any<CancellationToken>());
     }
 
     [Test]

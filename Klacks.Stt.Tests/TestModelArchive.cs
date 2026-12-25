@@ -8,7 +8,7 @@ namespace Klacks.Stt.Tests;
 
 public static class TestModelArchive
 {
-    public static readonly string[] ModelFiles = [.. ModelDefinitions.Parakeet.RequiredFiles];
+    public static readonly string[] ModelFiles = [.. ModelDefinitions.Parakeet.RequiredFiles, SttConstants.VocabularyFile];
 
     public static byte[] Build(IEnumerable<string> entryNames)
     {

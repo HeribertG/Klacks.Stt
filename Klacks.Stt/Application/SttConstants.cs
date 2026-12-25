@@ -9,9 +9,9 @@ namespace Klacks.Stt.Application;
 public static class SttConstants
 {
     public const string ModelId = "parakeet-tdt-0.6b-v3-int8";
-    public const string ModelArchiveUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
-    public const string ModelArchiveSha256 = "a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1";
-    public const long ModelArchiveBytes = 488_251_891;
+    public const string ModelArchiveUrl = "https://github.com/CogiArt/CogiArt.Atrium/releases/download/speech-model-parakeet-tdt-0.6b-v3-int8-r1/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2";
+    public const string ModelArchiveSha256 = "c098d07fe4de3ae148d01ff52dcd789b7b4881434698e8649a7f8838c357fcc8";
+    public const long ModelArchiveBytes = 487_638_082;
     public const string ModelArchiveRootFolder = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
     public const string EncoderFile = "encoder.int8.onnx";
     public const string DecoderFile = "decoder.int8.onnx";

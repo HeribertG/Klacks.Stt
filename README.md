@@ -21,7 +21,7 @@ The models are installed independently; each is loaded on first use and unloaded
 | Method and path | Description |
 |---|---|
 | `GET /health` | 200 `{}`; needs no model |
-| `GET /version` | 200 `{ "version": "1.3.0" }`: the service version (the `<Version>` of `Klacks.Stt.csproj`, without build metadata). Needs the admin key or a client key once keys are configured; open like every route when none is |
+| `GET /version` | 200 `{ "version": "1.3.1" }`: the service version (the `<Version>` of `Klacks.Stt.csproj`, without build metadata). Needs the admin key or a client key once keys are configured; open like every route when none is |
 | `GET /v1/models` | `{ "data": [ { "id": "..." } ] }` with every installed model (`parakeet-tdt-0.6b-v3-int8`, `ribbon-1-int8`, `supertonic-3-int8`); an empty list when none is installed |
 | `POST /v1/models/{id}` | Downloads the pinned archive of the model, verifies its SHA-256 and extracts it. 201 when installed now, 200 when already present, 404 `unknown_model`, 502 `download_failed` |
 | `POST /v1/audio/transcriptions` | Multipart `file` (WAV: PCM 16-bit or float 32-bit, 8 to 48 kHz, 1 to 8 channels, at most 600 s), optional `language` and `model`: `ribbon-1-int8` selects Ribbon 1, any other name or none means Parakeet; `prompt` is ignored. 200 `{ "text": "..." }`, 400 `unsupported_language` / `invalid_audio`, 413 `payload_too_large` / `audio_too_long`, 429 `busy` (with `Retry-After`), 503 `model_not_installed` |
@@ -127,7 +127,7 @@ own key, so one key can be revoked without touching the others.
 ## Model download
 
 The models are not part of this repository or the image. `POST /v1/models/parakeet-tdt-0.6b-v3-int8` downloads the
-pinned archive from the sherpa-onnx releases (about 466 MB) into `Stt:ModelDirectory`;
+pinned archive (about 465 MB) into `Stt:ModelDirectory`, from an unmodified copy of the sherpa-onnx state of 2026-12-14 that is kept in the releases of CogiArt.Atrium, because the original archive was replaced several times;
 `POST /v1/models/ribbon-1-int8` does the same for Ribbon 1 (about 485 MB, from a fixed revision of its Hugging Face
 repository) and `POST /v1/models/supertonic-3-int8` for the voice model (about 123 MB). Each archive is checked against
 a pinned SHA-256 before extraction. A Parakeet folder installed before 2026-12-14 (without `bpe.vocab`) counts as not
